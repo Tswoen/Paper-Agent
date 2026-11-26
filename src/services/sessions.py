@@ -5,22 +5,14 @@ import inspect
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from src.repositories.sessions.base import SessionRepository
+# 中文说明：SessionError 的定义已经下移到仓储基类，这里保留转发，
+# 让既有的 `from src.services.sessions import SessionError` 全部继续有效。
+from src.repositories.sessions.base import SessionError, SessionRepository
 
 
 JsonObject = dict[str, Any]
 RuntimeEventEmitter = Callable[[JsonObject], JsonObject]
 MessageHandler = Callable[..., Any]
-
-
-class SessionError(Exception):
-    """表示会话服务层里可预期的业务异常。"""
-
-    def __init__(self, message: str, status: int = 400):
-        """保存错误信息和对应的 HTTP 状态码。"""
-
-        super().__init__(message)
-        self.status = status
 
 
 @dataclass(slots=True)
