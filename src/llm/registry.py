@@ -47,7 +47,9 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "anthropic": ProviderSpec(
         name="anthropic",
         backend="anthropic",
-        default_api_base="https://api.anthropic.com/v1/messages",
+        # 中文说明：Anthropic 适配器把 api_base 直接作为 SDK 的 base_url，SDK 自己会拼接 /v1/messages；
+        # 这里必须写到域名根为止，带上下文路径会拼成 /v1/messages/v1/messages。
+        default_api_base="https://api.anthropic.com",
         env_key="ANTHROPIC_API_KEY",
         keywords=("claude-",),
         strip_model_prefix=True,

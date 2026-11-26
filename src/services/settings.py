@@ -27,10 +27,10 @@ JsonObject = dict[str, Any]
 # 地址值需要和各厂商文档中的 base_url 保持一致（SDK 会在后面自行拼接 /chat/completions）。
 VENDOR_PRESETS: tuple[JsonObject, ...] = (
     {"id": "custom", "label": "自定义", "backend": None, "api_base": None},
-    {"id": "openai", "label": "OpenAI", "backend": "openai", "api_base": "https://api.openai.com/v1"},
+    # 中文说明：OpenAI / Anthropic 官方的地址直接取注册表里的默认值，避免两处各写一份之后不一致。
+    {"id": "openai", "label": "OpenAI", "backend": "openai", "api_base": PROVIDERS["openai"].default_api_base},
     {"id": "deepseek", "label": "DeepSeek", "backend": "openai_compat", "api_base": "https://api.deepseek.com"},
-    # 中文说明：Anthropic 适配器把 api_base 直接作为 SDK 的 base_url，SDK 自己会拼接 /v1/messages，所以这里不带路径。
-    {"id": "anthropic", "label": "Anthropic", "backend": "anthropic", "api_base": "https://api.anthropic.com"},
+    {"id": "anthropic", "label": "Anthropic", "backend": "anthropic", "api_base": PROVIDERS["anthropic"].default_api_base},
     {"id": "moonshot", "label": "Moonshot Kimi", "backend": "openai_compat", "api_base": "https://api.moonshot.cn/v1"},
     {"id": "zhipu", "label": "智谱 GLM", "backend": "openai_compat", "api_base": "https://open.bigmodel.cn/api/paas/v4"},
     {"id": "dashscope", "label": "阿里云百炼", "backend": "openai_compat", "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
