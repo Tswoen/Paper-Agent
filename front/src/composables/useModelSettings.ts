@@ -150,6 +150,8 @@ export function useModelSettings() {
         backend: form.backend,
         api_base: emptyToUndefined(form.apiBase),
         api_key: emptyToUndefined(form.apiKey),
+        // 当前编辑的是哪个已保存的 Provider：值由后端回填给出，前端不写死任何名字。
+        provider_name: settings.value?.chat.provider_name || undefined,
       });
       modelOptions.value =
         payload.status === "available"

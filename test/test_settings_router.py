@@ -9,7 +9,13 @@ from src.graph.checkpointing import build_checkpoint_bundle
 from src.llm.config import CheckpointSettings
 from src.repositories.sessions.sqlite import SQLiteSessionRepository
 from src.repositories.settings.json import SettingsRepository
-from src.services.settings import FALLBACK_PROVIDER_NAME, preview_provider_models, provider_models_payload
+# 中文说明：_build_preview_config 是预览接口里“拼临时配置”的纯函数，直接测它才能断言合并规则。
+from src.services.settings import (
+    FALLBACK_PROVIDER_NAME,
+    _build_preview_config,
+    preview_provider_models,
+    provider_models_payload,
+)
 
 
 class _FakeModels:
@@ -248,7 +254,8 @@ class SettingsFastApiTest(unittest.TestCase):
 
         payload = asyncio.run(
             preview_provider_models(
-                {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-test"},
+                repo,
+                {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-test", "provider_name": "openai"},
                 client=_FakeClient(),
             )
         )
@@ -338,3 +345,76 @@ class SettingsFastApiTest(unittest.TestCase):
 
         self.assertEqual(payload["chat"]["role_overrides"], ["zeta_agent", "alpha_agent"])
         self.assertNotIn("default_agent", payload["chat"]["role_overrides"])
+
+    def test_preview_merges_saved_extra_fields_for_same_endpoint(self):
+        """地址没变时，预览应带上已保存 Provider 的额外请求头、请求体和密钥环境变量。"""
+
+        saved = {
+            "backend": "openai",
+            "api_key": "sk-old",
+            "api_base": "https://gateway.example/v1",
+            "api_key_env": "GATEWAY_API_KEY",
+            "extra_headers": {"X-Internal-Token": "abc123"},
+            "extra_body": {"gateway": {"plan": "internal"}},
+        }
+
+        # 末尾多一个斜杠仍然算同一个服务。
+        config, _ = _build_preview_config(
+            {"backend": "openai", "api_base": "https://gateway.example/v1/", "api_key": "sk-new"}, saved
+        )
+        entry = next(iter(config.providers.values()))
+
+        self.assertEqual(entry.extra_headers, {"X-Internal-Token": "abc123"})
+        self.assertEqual(entry.extra_body, {"gateway": {"plan": "internal"}})
+        self.assertEqual(entry.api_key_env, "GATEWAY_API_KEY")
+        # 表单上的密钥优先于已保存的密钥。
+        self.assertEqual(entry.api_key, "sk-new")
+        self.assertEqual(entry.api_base, "https://gateway.example/v1/")
+
+    def test_preview_drops_saved_extra_fields_when_endpoint_changes(self):
+        """地址变了就不带已保存的额外请求头，避免把内网令牌发给别家。"""
+
+        saved = {
+            "backend": "openai_compat",
+            "api_key": "sk-old",
+            "api_base": "http://gateway.internal:8317/v1",
+            "api_key_env": "GATEWAY_API_KEY",
+            "extra_headers": {"X-Internal-Token": "abc123"},
+            "extra_body": {"gateway": {"plan": "internal"}},
+        }
+
+        config, _ = _build_preview_config(
+            {"backend": "openai_compat", "api_base": "https://api.deepseek.com", "api_key": "sk-new"}, saved
+        )
+        entry = next(iter(config.providers.values()))
+
+        self.assertEqual(entry.extra_headers, {})
+        self.assertEqual(entry.extra_body, {})
+        self.assertIsNone(entry.api_key_env)
+        self.assertEqual(entry.api_base, "https://api.deepseek.com")
+        self.assertEqual(entry.api_key, "sk-new")
+
+    def test_preview_uses_default_endpoint_of_saved_provider(self):
+        """已保存的 Provider 没写地址时，按它所用协议的默认地址判断是否同一个服务。"""
+
+        saved = {"backend": "openai", "api_key": "sk-old", "extra_headers": {"X-Title": "papers-agents"}}
+
+        config, _ = _build_preview_config(
+            {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-new"}, saved
+        )
+        entry = next(iter(config.providers.values()))
+
+        self.assertEqual(entry.extra_headers, {"X-Title": "papers-agents"})
+
+    def test_preview_without_saved_provider_uses_form_values_only(self):
+        """没有 provider_name（或名字对不上）时，只使用表单上的值。"""
+
+        config, spec = _build_preview_config(
+            {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-new"}, None
+        )
+        entry = next(iter(config.providers.values()))
+
+        self.assertEqual(entry.extra_headers, {})
+        self.assertEqual(entry.extra_body, {})
+        self.assertIsNone(entry.api_key_env)
+        self.assertEqual(spec.name, "openai")

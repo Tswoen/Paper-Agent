@@ -120,7 +120,7 @@ def create_settings_router(repo: SettingsRepository) -> APIRouter:
 
         try:
             # 拉取目录会访问远端服务，provider 层是 async，直接 await。
-            return await preview_provider_models(await _json_body(request))
+            return await preview_provider_models(repo, await _json_body(request))
         except SettingsError as exc:
             return _settings_error_response(exc)
 

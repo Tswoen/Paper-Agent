@@ -306,46 +306,24 @@ def save_chat_settings(repo: SettingsRepository, patch: JsonObject) -> JsonObjec
     return settings_payload(repo)
 
 
-async def preview_provider_models(payload: JsonObject, *, client: Any | None = None) -> JsonObject:
-    """用表单里尚未保存的连接信息拉取模型目录，全程不读写配置文件。
+async def preview_provider_models(
+    repo: SettingsRepository,
+    payload: JsonObject,
+    *,
+    client: Any | None = None,
+) -> JsonObject:
+    """用表单里尚未保存的连接信息拉取模型目录，只读取配置文件、绝不写入。
 
     中文说明：
     设置页需要“先看到有哪些模型再保存”，尤其是切换服务商时密钥还没落盘。
     这里用请求里的连接信息在内存中拼一份临时配置去拉目录，返回结构与
     provider-models 接口保持一致，前端可以直接复用同一套类型；密钥不会出现在返回值里。
+    额外请求头 / 请求体是表单上没有的高级字段，所以请求里可以带上 provider_name，
+    由这里从已保存的 Provider 里把它们取出来补上；为了避免把内网令牌发给别家，
+    只有表单里的地址和已保存的地址指向同一个服务时才补，见 _build_preview_config。
     """
 
-    backend = str(payload.get("backend") or "").strip()
-    if not backend:
-        raise SettingsError("backend is required")
-    try:
-        spec = match_provider_backend(backend)
-    except ValueError as exc:
-        raise SettingsError(str(exc), 404) from exc
-    api_base = str(payload.get("api_base") or "").strip()
-    if not api_base and not spec.default_api_base:
-        raise SettingsError(f"{backend} 没有默认地址，请填写 Base URL")
-    api_key = payload.get("api_key")
-    api_key_env = payload.get("api_key_env")
-    # 中文注释：ModelConfig 要求必须存在 default_agent，所以临时 agent 沿用这个名字，但它只活在内存里。
-    config = ModelConfig.from_dict(
-        {
-            "providers": {
-                _PREVIEW_PROVIDER_NAME: {
-                    "backend": spec.name,
-                    "api_key": str(api_key).strip() if api_key else None,
-                    "api_key_env": str(api_key_env).strip() if api_key_env else None,
-                    "api_base": api_base or None,
-                    "extra_headers": dict(payload.get("extra_headers") or {}),
-                    "extra_body": dict(payload.get("extra_body") or {}),
-                }
-            },
-            "agents": {
-                "default_agent": {"provider": _PREVIEW_PROVIDER_NAME, "model_name": "__model_catalog__"},
-            },
-        },
-        SystemConfig(),
-    )
+    config, spec = _build_preview_config(payload, _saved_provider(repo, payload))
     try:
         _, resolved = config.resolve_provider_config(config.agents["default_agent"])
     except ValueError as exc:
@@ -786,6 +764,79 @@ def _agent_description(name: str, agent: AgentConfig) -> str:
         "solar_agent": "最高能力，适合最难任务，价格最高。",
     }
     return descriptions.get(name.lower(), "通用模型能力，适合按需分配任务。")
+
+
+def _saved_provider(repo: SettingsRepository, payload: JsonObject) -> JsonObject | None:
+    """按请求里的 provider_name 只读取已保存的 Provider；名字为空或不存在时返回 None。"""
+
+    provider_name = str(payload.get("provider_name") or "").strip()
+    if not provider_name:
+        return None
+    saved = (_normalized_config(repo.load()).get("providers") or {}).get(provider_name)
+    return saved if isinstance(saved, dict) else None
+
+
+def _build_preview_config(payload: JsonObject, saved_provider: JsonObject | None) -> tuple[ModelConfig, ProviderSpec]:
+    """用表单值拼一份只存在于内存的临时配置，返回它和对应的协议规格。
+
+    中文说明：
+    额外请求头 / 请求体里可能带着网关的访问令牌，所以只有表单里的地址和已保存的地址
+    指向同一个服务时才复用；地址一变就不带，避免把内网令牌发给别家。
+    """
+
+    backend = str(payload.get("backend") or "").strip()
+    if not backend:
+        raise SettingsError("backend is required")
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError as exc:
+        raise SettingsError(str(exc), 404) from exc
+    api_base = str(payload.get("api_base") or "").strip()
+    if not api_base and not spec.default_api_base:
+        raise SettingsError(f"{backend} 没有默认地址，请填写 Base URL")
+    api_key = payload.get("api_key")
+    api_key_env = payload.get("api_key_env")
+    entry: JsonObject = {
+        "backend": spec.name,
+        "api_key": str(api_key).strip() if api_key else None,
+        "api_key_env": str(api_key_env).strip() if api_key_env else None,
+        "api_base": api_base or None,
+        "extra_headers": dict(payload.get("extra_headers") or {}),
+        "extra_body": dict(payload.get("extra_body") or {}),
+    }
+    if saved_provider is not None and _same_endpoint(saved_provider, api_base or spec.default_api_base):
+        # 表单上没有这两个高级字段，所以直接取已保存的；表单值若显式携带则优先。
+        entry["extra_headers"] = {**dict(saved_provider.get("extra_headers") or {}), **entry["extra_headers"]}
+        entry["extra_body"] = {**dict(saved_provider.get("extra_body") or {}), **entry["extra_body"]}
+        if not entry["api_key_env"]:
+            entry["api_key_env"] = str(saved_provider.get("api_key_env") or "").strip() or None
+    # 中文注释：ModelConfig 要求必须存在 default_agent，所以临时 agent 沿用这个名字，但它只活在内存里。
+    config = ModelConfig.from_dict(
+        {
+            "providers": {_PREVIEW_PROVIDER_NAME: entry},
+            "agents": {
+                "default_agent": {"provider": _PREVIEW_PROVIDER_NAME, "model_name": "__model_catalog__"},
+            },
+        },
+        SystemConfig(),
+    )
+    return config, spec
+
+
+def _same_endpoint(saved_provider: JsonObject, form_api_base: str) -> bool:
+    """判断表单里的地址和已保存 Provider 的地址是否指向同一个服务，末尾斜杠不参与比较。"""
+
+    saved_api_base = str(saved_provider.get("api_base") or "").strip()
+    if not saved_api_base:
+        # 已保存的 Provider 没写地址时，按它所用协议的默认地址来判断。
+        try:
+            saved_api_base = match_provider_backend(str(saved_provider.get("backend") or "").strip()).default_api_base
+        except ValueError:
+            return False
+    form_api_base = form_api_base.strip()
+    if not form_api_base or not saved_api_base:
+        return False
+    return saved_api_base.rstrip("/") == form_api_base.rstrip("/")
 
 
 def _chat_payload(config: ModelConfig) -> JsonObject:

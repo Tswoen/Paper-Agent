@@ -119,6 +119,8 @@ export interface ProviderModelsPreviewPayload {
   backend: string;
   api_base?: string;
   api_key?: string;
+  /** 当前编辑的已保存 Provider 的名字，由后端回填给出；地址未变时后端会补上它的高级字段。 */
+  provider_name?: string;
 }
 
 export interface ProviderModelItem {
