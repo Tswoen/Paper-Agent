@@ -30,6 +30,9 @@ const {
   configured,
   roleOverrides,
   modelOptions,
+  hasModelList,
+  currentModelMissingFromList,
+  catalogMessage,
   connectivity,
   dirty,
   load,
@@ -159,13 +162,21 @@ function onPresetChange(event: Event) {
           <label class="row-label" for="settings-model">模型</label>
           <div class="row-control">
             <div class="inline-control">
+              <!-- 中文说明：拉到模型列表后变成下拉框，直接从全部模型里选；之前是可自由填写的输入框。 -->
+              <select v-if="hasModelList" id="settings-model" v-model="form.model" class="field">
+                <option v-if="currentModelMissingFromList" :value="form.model">
+                  {{ form.model }}（当前，不在列表中）
+                </option>
+                <option v-for="item in modelOptions" :key="item" :value="item">{{ item }}</option>
+              </select>
               <input
+                v-else
                 id="settings-model"
                 v-model="form.model"
                 class="field"
                 type="text"
-                list="settings-model-options"
-                placeholder="选择或直接填写模型名称"
+                spellcheck="false"
+                placeholder="填写模型名称，或点击右侧按钮拉取"
               />
               <button
                 class="button secondary"
@@ -177,10 +188,13 @@ function onPresetChange(event: Event) {
                 {{ fetchingModels ? "拉取中..." : "拉取模型列表" }}
               </button>
             </div>
-            <datalist id="settings-model-options">
-              <option v-for="item in modelOptions" :key="item" :value="item" />
-            </datalist>
-            <p class="row-hint">列表来自服务商的模型目录；不支持列模型的服务可以直接手填。</p>
+            <p v-if="catalogMessage" class="catalog-note" :data-tone="catalogMessage.tone">
+              {{ catalogMessage.text }}
+            </p>
+            <p v-else-if="fetchingModels" class="row-hint">正在向服务商获取模型列表...</p>
+            <p v-else class="row-hint">
+              点击右侧按钮拉取该服务提供的全部模型；不支持列模型的服务可以直接填写。
+            </p>
           </div>
         </div>
 
@@ -319,6 +333,21 @@ function onPresetChange(event: Event) {
   margin: 0;
   font-size: 0.8rem;
   color: var(--text-faint);
+}
+
+/* 模型列表的拉取结果常驻显示在这里，不依赖会自动消失的提示。 */
+.catalog-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-faint);
+}
+
+.catalog-note[data-tone="success"] {
+  color: var(--success);
+}
+
+.catalog-note[data-tone="danger"] {
+  color: var(--danger);
 }
 
 .inline-control {

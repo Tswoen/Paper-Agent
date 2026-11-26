@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 
 import {
   getSettings,
@@ -40,6 +40,12 @@ export interface ConnectivityState {
   text: string;
 }
 
+/** 模型列表的拉取结果，常驻显示在模型栏下方。 */
+export interface CatalogMessage {
+  tone: "success" | "danger";
+  text: string;
+}
+
 /**
  * “模型服务”表单的全部状态与动作：回填、切换预设、拉取模型列表、保存、测试连接。
  *
@@ -54,6 +60,7 @@ export function useModelSettings() {
   const testing = ref(false);
   const settings = ref<SettingsPayload | null>(null);
   const modelOptions = ref<string[]>([]);
+  const catalogMessage = ref<CatalogMessage | null>(null);
   const connectivity = ref<ConnectivityState | null>(null);
   const form = reactive<ModelSettingsForm>({
     presetId: CUSTOM_PRESET_ID,
@@ -64,6 +71,8 @@ export function useModelSettings() {
   });
   // 最近一次加载或保存后的表单快照，用来判断有没有未保存的修改。
   let savedSnapshot = "";
+  // 当前模型列表是用哪一份连接信息拉到的；连接信息一变，旧列表就不再可信。
+  let fetchedFor = "";
 
   const presets = computed<VendorPreset[]>(() => settings.value?.presets ?? []);
   const configured = computed(() => settings.value?.chat.configured ?? false);
@@ -71,6 +80,30 @@ export function useModelSettings() {
     () => settings.value?.chat.role_overrides ?? [],
   );
   const dirty = computed(() => snapshot() !== savedSnapshot);
+
+  // 连接信息的签名：协议、地址、密钥任意一项变化，都会让已拉取的模型列表失效。
+  const connectionSignature = computed(
+    () =>
+      JSON.stringify({
+        backend: form.backend,
+        apiBase: form.apiBase.trim(),
+        apiKey: form.apiKey.trim(),
+      }),
+  );
+
+  // 拉到模型列表后，模型栏从输入框变成下拉框，直接从全部模型里选。
+  const hasModelList = computed(() => modelOptions.value.length > 0);
+  // 正在使用的模型不在服务商返回的列表里时，下拉框要把它留在最上面，不能弄丢。
+  const currentModelMissingFromList = computed(() => {
+    const model = form.model.trim();
+    return hasModelList.value && model !== "" && !modelOptions.value.includes(model);
+  });
+
+  watch(connectionSignature, (next) => {
+    if (fetchedFor && fetchedFor !== next) {
+      resetCatalog();
+    }
+  });
 
   function snapshot(): string {
     // 预设只是地址的另一种写法，不参与“有没有改动”的判断。
@@ -80,6 +113,12 @@ export function useModelSettings() {
       apiKey: form.apiKey.trim(),
       model: form.model.trim(),
     });
+  }
+
+  function resetCatalog(): void {
+    modelOptions.value = [];
+    catalogMessage.value = null;
+    fetchedFor = "";
   }
 
   // 按 Base URL 反查预设；查不到就显示“自定义”。
@@ -110,7 +149,7 @@ export function useModelSettings() {
       settings.value = await getSettings();
       applyChat(settings.value.chat);
       savedSnapshot = snapshot();
-      modelOptions.value = [];
+      resetCatalog();
       connectivity.value = null;
     } catch (error) {
       handleError(error, "加载模型配置失败");
@@ -143,9 +182,11 @@ export function useModelSettings() {
       });
       return;
     }
+    // 中文注释：这里用的是表单里当前填写的值，不需要先保存。
+    const signature = connectionSignature.value;
     fetchingModels.value = true;
+    catalogMessage.value = null;
     try {
-      // 中文注释：这里用的是表单里当前填写的值，不需要先保存。
       const payload = await previewProviderModels({
         backend: form.backend,
         api_base: emptyToUndefined(form.apiBase),
@@ -153,32 +194,41 @@ export function useModelSettings() {
         // 当前编辑的是哪个已保存的 Provider：值由后端回填给出，前端不写死任何名字。
         provider_name: settings.value?.chat.provider_name || undefined,
       });
-      modelOptions.value =
-        payload.status === "available"
-          ? payload.models.map((item) => item.id)
-          : [];
-      describeCatalog(payload);
+      if (connectionSignature.value !== signature) {
+        // 请求期间连接信息被改过，这份结果已经对不上表单，丢弃。
+        return;
+      }
+      if (payload.status === "available" && payload.models.length > 0) {
+        modelOptions.value = payload.models.map((item) => item.id);
+        fetchedFor = signature;
+        catalogMessage.value = {
+          tone: "success",
+          text: `已获取 ${payload.models.length} 个模型，请在下拉框中选择。`,
+        };
+        return;
+      }
+      resetCatalog();
+      catalogMessage.value = { tone: "danger", text: describeCatalogFailure(payload) };
     } catch (error) {
-      handleError(error, "拉取模型列表失败");
+      resetCatalog();
+      catalogMessage.value = {
+        tone: "danger",
+        text: `拉取模型列表失败：${error instanceof Error ? error.message : "未知错误"}`,
+      };
     } finally {
       fetchingModels.value = false;
     }
   }
 
-  function describeCatalog(payload: ProviderModelsPayload): void {
+  function describeCatalogFailure(payload: ProviderModelsPayload): string {
+    const detail = payload.message || "服务没有返回模型列表";
     if (payload.status === "available") {
-      pushToast({
-        tone: "success",
-        title: "模型列表已更新",
-        description: `共 ${payload.model_count} 个可选模型。`,
-      });
-      return;
+      return `${detail}，请直接填写模型名称。`;
     }
-    pushToast({
-      tone: payload.status === "error" ? "error" : "info",
-      title: "未能获取模型列表",
-      description: payload.message || "该服务没有返回模型列表。",
-    });
+    if (payload.status === "unsupported") {
+      return detail;
+    }
+    return `未能获取模型列表：${detail}`;
   }
 
   async function save(): Promise<void> {
@@ -258,6 +308,9 @@ export function useModelSettings() {
     configured,
     roleOverrides,
     modelOptions,
+    hasModelList,
+    currentModelMissingFromList,
+    catalogMessage,
     connectivity,
     dirty,
     load,
