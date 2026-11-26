@@ -95,7 +95,7 @@ export interface ChatSettings {
   api_key: string | null;
   model: string | null;
   configured: boolean;
-  /** 文件里手配的按角色覆盖档位，存在时不跟随默认模型。 */
+  /** 默认模型之外的所有模型档位，它们不跟随设置页里的模型。 */
   role_overrides: string[];
 }
 

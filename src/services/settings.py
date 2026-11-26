@@ -40,10 +40,11 @@ VENDOR_PRESETS: tuple[JsonObject, ...] = (
     {"id": "ollama", "label": "Ollama（本地）", "backend": "openai_compat", "api_base": "http://127.0.0.1:11434/v1"},
 )
 
-# 按角色覆盖的 agent 档位：存在时不跟随默认模型，设置页需要给出提示。
-_ROLE_OVERRIDE_AGENTS = ("luna_agent", "solar_agent")
 # 模型目录预览使用的临时名称，只存在于内存里的临时配置，不会写进配置文件。
 _PREVIEW_PROVIDER_NAME = "__preview__"
+# 中文说明：默认模型没有引用任何有效 Provider 时，保存只能新建一个；往配置里加一项必须有键名，
+# 这是全代码唯一会凭空产生 Provider 名字的地方。已有配置永远走不到这里，更不会被改名。
+FALLBACK_PROVIDER_NAME = "default"
 
 
 class SettingsError(Exception):
@@ -283,11 +284,11 @@ def save_chat_settings(repo: SettingsRepository, patch: JsonObject) -> JsonObjec
         agent = {"label": "Default Agent"}
         agents["default_agent"] = agent
     providers = _providers(data)
-    # 目标 Provider 就是默认模型当前引用的那个，原地更新，不新建、不改名；
-    # 只有引用缺失或失效时才落到名为 default 的 Provider 上。
+    # 中文注释：目标 Provider 就是默认模型当前引用的那个，原地更新，不新建、不改名，
+    # 代码里不需要知道它叫什么；只有引用缺失或失效时才使用兜底名新建。
     provider_name = str(agent.get("provider") or "").strip()
     if provider_name not in providers:
-        provider_name = "default"
+        provider_name = FALLBACK_PROVIDER_NAME
     provider = providers.setdefault(provider_name, {})
     if not isinstance(provider, dict):
         raise SettingsError(f"provider config must be an object: {provider_name}")
@@ -810,7 +811,8 @@ def _chat_payload(config: ModelConfig) -> JsonObject:
         "api_key": provider_config.api_key if provider_config is not None else None,
         "model": agent.model_name if agent is not None else None,
         "configured": provider_config is not None and spec is not None and _provider_configured(spec, provider_config),
-        "role_overrides": [name for name in _ROLE_OVERRIDE_AGENTS if name in config.agents],
+        # 中文注释：默认模型之外的所有档位都不跟随设置页，直接按配置推导，不写死任何档位名。
+        "role_overrides": [name for name in config.agents if name != config.default_agent],
     }
 
 

@@ -9,7 +9,7 @@ from src.graph.checkpointing import build_checkpoint_bundle
 from src.llm.config import CheckpointSettings
 from src.repositories.sessions.sqlite import SQLiteSessionRepository
 from src.repositories.settings.json import SettingsRepository
-from src.services.settings import preview_provider_models, provider_models_payload
+from src.services.settings import FALLBACK_PROVIDER_NAME, preview_provider_models, provider_models_payload
 
 
 class _FakeModels:
@@ -215,11 +215,12 @@ class SettingsFastApiTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         after = repo.load()
-        self.assertEqual(after["providers"]["default"]["backend"], "openai_compat")
-        self.assertEqual(after["providers"]["default"]["api_base"], "https://api.deepseek.com")
-        self.assertEqual(after["agents"]["default_agent"]["provider"], "default")
+        self.assertEqual(after["providers"][FALLBACK_PROVIDER_NAME]["backend"], "openai_compat")
+        self.assertEqual(after["providers"][FALLBACK_PROVIDER_NAME]["api_base"], "https://api.deepseek.com")
+        self.assertEqual(after["agents"]["default_agent"]["provider"], FALLBACK_PROVIDER_NAME)
         self.assertEqual(after["agents"]["default_agent"]["model_name"], "deepseek-chat")
         self.assertTrue(payload["chat"]["configured"])
+        self.assertEqual(payload["chat"]["provider_name"], FALLBACK_PROVIDER_NAME)
 
     def test_save_chat_rejects_invalid_payload_without_writing(self):
         """验证非法表单会被拒绝，且配置文件保持原样。"""
@@ -271,3 +272,69 @@ class SettingsFastApiTest(unittest.TestCase):
             with self.subTest(body=body):
                 response = client.post("/api/settings/provider-models/preview", json=body)
                 self.assertEqual(response.status_code, status)
+
+    def test_save_chat_updates_referenced_provider_in_place(self):
+        """验证保存只原地更新默认模型引用的那个 Provider：不新建、不改名、不碰其它 Provider。"""
+
+        repo, client = self._client()
+        data = repo.load()
+        data["providers"]["my_gateway"] = {"api_key": "sk-old", "api_base": "https://gateway.example/v1", "timeout_s": 240}
+        data["providers"]["emb_only"] = {"api_key": "sk-emb", "api_base": "https://embedding.example/v1"}
+        data["agents"]["default_agent"]["provider"] = "my_gateway"
+        repo.save(data)
+        emb_before = dict(data["providers"]["emb_only"])
+
+        response = client.put(
+            "/api/settings",
+            json={"chat": {"backend": "openai_compat", "api_base": "https://gateway.example/v1", "api_key": "sk-new", "model": "m"}},
+        )
+        payload = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        after = repo.load()
+        self.assertEqual(set(after["providers"]), {"openai", "anthropic_compat", "my_gateway", "emb_only"})
+        gateway = after["providers"]["my_gateway"]
+        self.assertEqual(gateway["backend"], "openai_compat")
+        self.assertEqual(gateway["api_key"], "sk-new")
+        self.assertEqual(gateway["timeout_s"], 240)
+        self.assertEqual(after["providers"]["emb_only"], emb_before)
+        self.assertEqual(after["agents"]["default_agent"]["provider"], "my_gateway")
+        self.assertEqual(payload["chat"]["provider_name"], "my_gateway")
+
+    def test_save_chat_falls_back_to_new_provider_without_touching_others(self):
+        """验证默认模型的引用失效时只新建兜底 Provider，不会占用或改写已有的其它 Provider。"""
+
+        repo, client = self._client()
+        data = repo.load()
+        data["agents"]["default_agent"]["provider"] = "ghost"
+        repo.save(data)
+        others_before = {name: dict(value) for name, value in data["providers"].items()}
+
+        response = client.put(
+            "/api/settings",
+            json={"chat": {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-new", "model": "gpt-5"}},
+        )
+        payload = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        after = repo.load()
+        self.assertIn(FALLBACK_PROVIDER_NAME, after["providers"])
+        self.assertNotIn("ghost", after["providers"])
+        for name, value in others_before.items():
+            self.assertEqual(after["providers"][name], value)
+        self.assertEqual(after["agents"]["default_agent"]["provider"], FALLBACK_PROVIDER_NAME)
+        self.assertEqual(payload["chat"]["provider_name"], FALLBACK_PROVIDER_NAME)
+
+    def test_chat_role_overrides_lists_every_non_default_agent(self):
+        """验证“不跟随设置页”的档位按配置推导：默认模型之外的都列出，不依赖写死的档位名。"""
+
+        repo, client = self._client()
+        data = repo.load()
+        data["agents"]["zeta_agent"] = {"provider": "openai", "model_name": "z"}
+        data["agents"]["alpha_agent"] = {"provider": "openai", "model_name": "a"}
+        repo.save(data)
+
+        payload = client.get("/api/settings").json()
+
+        self.assertEqual(payload["chat"]["role_overrides"], ["zeta_agent", "alpha_agent"])
+        self.assertNotIn("default_agent", payload["chat"]["role_overrides"])

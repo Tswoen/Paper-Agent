@@ -187,7 +187,7 @@ function onPresetChange(event: Event) {
         <p v-if="roleOverrides.length" class="notice">
           <TriangleAlert :size="15" />
           <span>
-            检测到按角色覆盖（{{ roleOverrides.join("、") }}），搜索 / 分析节点不跟随此处的模型。
+            配置文件里另有 {{ roleOverrides.length }} 个独立配置的模型档位（{{ roleOverrides.join("、") }}），它们不跟随此处的模型。
           </span>
         </p>
 
