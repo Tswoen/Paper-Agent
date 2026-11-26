@@ -12,6 +12,7 @@ from src.llm.config import (
     EmbeddingProfile,
     ModelConfig,
     ProviderConfig,
+    SystemConfig,
     _embedding_profiles_from_dict,
     _provider_from_dict,
 )
@@ -20,6 +21,29 @@ from src.repositories.settings.json import SettingsRepository
 
 
 JsonObject = dict[str, Any]
+
+# 常见厂商预设：只负责把“接口协议 + 默认地址”填进设置页表单，不参与任何运行时逻辑。
+# 中文说明：OpenAI 兼容的厂商统一走 openai_compat，只有 OpenAI / Anthropic 官方使用各自的协议类型；
+# 地址值需要和各厂商文档中的 base_url 保持一致（SDK 会在后面自行拼接 /chat/completions）。
+VENDOR_PRESETS: tuple[JsonObject, ...] = (
+    {"id": "custom", "label": "自定义", "backend": None, "api_base": None},
+    {"id": "openai", "label": "OpenAI", "backend": "openai", "api_base": "https://api.openai.com/v1"},
+    {"id": "deepseek", "label": "DeepSeek", "backend": "openai_compat", "api_base": "https://api.deepseek.com"},
+    # 中文说明：Anthropic 适配器把 api_base 直接作为 SDK 的 base_url，SDK 自己会拼接 /v1/messages，所以这里不带路径。
+    {"id": "anthropic", "label": "Anthropic", "backend": "anthropic", "api_base": "https://api.anthropic.com"},
+    {"id": "moonshot", "label": "Moonshot Kimi", "backend": "openai_compat", "api_base": "https://api.moonshot.cn/v1"},
+    {"id": "zhipu", "label": "智谱 GLM", "backend": "openai_compat", "api_base": "https://open.bigmodel.cn/api/paas/v4"},
+    {"id": "dashscope", "label": "阿里云百炼", "backend": "openai_compat", "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+    {"id": "volcengine", "label": "火山方舟", "backend": "openai_compat", "api_base": "https://ark.cn-beijing.volces.com/api/v3"},
+    {"id": "siliconflow", "label": "硅基流动", "backend": "openai_compat", "api_base": "https://api.siliconflow.cn/v1"},
+    {"id": "openrouter", "label": "OpenRouter", "backend": "openai_compat", "api_base": "https://openrouter.ai/api/v1"},
+    {"id": "ollama", "label": "Ollama（本地）", "backend": "openai_compat", "api_base": "http://127.0.0.1:11434/v1"},
+)
+
+# 按角色覆盖的 agent 档位：存在时不跟随默认模型，设置页需要给出提示。
+_ROLE_OVERRIDE_AGENTS = ("luna_agent", "solar_agent")
+# 模型目录预览使用的临时名称，只存在于内存里的临时配置，不会写进配置文件。
+_PREVIEW_PROVIDER_NAME = "__preview__"
 
 
 class SettingsError(Exception):
@@ -92,6 +116,9 @@ def settings_payload(repo: SettingsRepository, agent_name: str | None = None) ->
             "configured_model_connectivity_test": True,
         },
         "surface": "model_settings",
+        # 中文注释：chat 是设置页单卡表单的回填数据，presets 是服务商预设；两者都只是既有配置的另一种视图。
+        "chat": _chat_payload(config),
+        "presets": [dict(preset) for preset in VENDOR_PRESETS],
     }
 
 
@@ -219,6 +246,141 @@ def update_embedding_profile(repo: SettingsRepository, name: str, patch: JsonObj
     _validate_embedding(data, profile)
     repo.save(data)
     return settings_payload(repo)
+
+
+def save_chat_settings(repo: SettingsRepository, patch: JsonObject) -> JsonObject:
+    """一次性保存设置页“模型服务”表单。
+
+    中文说明：
+    表单上的字段在配置文件里分属两处：协议、地址、密钥属于 Provider，模型属于 agent。
+    这里按“只改表单拥有的字段”的原则原地合并，文件里的其它内容（超时、额外请求头、
+    reasoning_effort、按角色覆盖的 agent、embedding 配置、其它 Provider）一律不动，
+    避免一次保存把用户手调过的参数悄悄抹掉。整个过程一次读、一次写，不会留下半套配置。
+    """
+
+    chat = patch.get("chat")
+    if not isinstance(chat, dict):
+        raise SettingsError("chat is required")
+    backend = str(chat.get("backend") or "").strip()
+    if not backend:
+        raise SettingsError("backend is required")
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError as exc:
+        raise SettingsError(str(exc), 404) from exc
+    api_base = str(chat.get("api_base") or "").strip()
+    if not api_base and not spec.default_api_base:
+        raise SettingsError(f"{backend} 没有默认地址，请填写 Base URL")
+    model = str(chat.get("model") or "").strip()
+    if not model:
+        raise SettingsError("model is required")
+
+    data = _normalized_config(repo.load())
+    agents = _agents(data)
+    agent = agents.get("default_agent")
+    if not isinstance(agent, dict):
+        # 中文注释：还没有默认模型时由接口代为创建，使用者在页面上不需要知道这个名字。
+        agent = {"label": "Default Agent"}
+        agents["default_agent"] = agent
+    providers = _providers(data)
+    # 目标 Provider 就是默认模型当前引用的那个，原地更新，不新建、不改名；
+    # 只有引用缺失或失效时才落到名为 default 的 Provider 上。
+    provider_name = str(agent.get("provider") or "").strip()
+    if provider_name not in providers:
+        provider_name = "default"
+    provider = providers.setdefault(provider_name, {})
+    if not isinstance(provider, dict):
+        raise SettingsError(f"provider config must be an object: {provider_name}")
+
+    provider["backend"] = backend
+    provider["api_base"] = api_base
+    api_key = chat.get("api_key")
+    if isinstance(api_key, str) and api_key.strip():
+        # 中文注释：密钥留空表示“不修改”，避免输入框没有回填时把已有密钥清掉。
+        provider["api_key"] = api_key.strip()
+    agent["provider"] = provider_name
+    agent["model_name"] = model
+
+    repo.save(data)
+    return settings_payload(repo)
+
+
+async def preview_provider_models(payload: JsonObject, *, client: Any | None = None) -> JsonObject:
+    """用表单里尚未保存的连接信息拉取模型目录，全程不读写配置文件。
+
+    中文说明：
+    设置页需要“先看到有哪些模型再保存”，尤其是切换服务商时密钥还没落盘。
+    这里用请求里的连接信息在内存中拼一份临时配置去拉目录，返回结构与
+    provider-models 接口保持一致，前端可以直接复用同一套类型；密钥不会出现在返回值里。
+    """
+
+    backend = str(payload.get("backend") or "").strip()
+    if not backend:
+        raise SettingsError("backend is required")
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError as exc:
+        raise SettingsError(str(exc), 404) from exc
+    api_base = str(payload.get("api_base") or "").strip()
+    if not api_base and not spec.default_api_base:
+        raise SettingsError(f"{backend} 没有默认地址，请填写 Base URL")
+    api_key = payload.get("api_key")
+    api_key_env = payload.get("api_key_env")
+    # 中文注释：ModelConfig 要求必须存在 default_agent，所以临时 agent 沿用这个名字，但它只活在内存里。
+    config = ModelConfig.from_dict(
+        {
+            "providers": {
+                _PREVIEW_PROVIDER_NAME: {
+                    "backend": spec.name,
+                    "api_key": str(api_key).strip() if api_key else None,
+                    "api_key_env": str(api_key_env).strip() if api_key_env else None,
+                    "api_base": api_base or None,
+                    "extra_headers": dict(payload.get("extra_headers") or {}),
+                    "extra_body": dict(payload.get("extra_body") or {}),
+                }
+            },
+            "agents": {
+                "default_agent": {"provider": _PREVIEW_PROVIDER_NAME, "model_name": "__model_catalog__"},
+            },
+        },
+        SystemConfig(),
+    )
+    try:
+        _, resolved = config.resolve_provider_config(config.agents["default_agent"])
+    except ValueError as exc:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "missing_api_base", str(exc))
+    if _provider_requires_key(spec) and not resolved.api_key:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "not_configured", "请先填写 API Key 再拉取模型列表")
+
+    snapshot = None
+    try:
+        if client is not None:
+            # 测试或特殊调用方可以继续传假 client，正式路径统一走 provider.list_models。
+            raw_models = client.models.list()
+            if hasattr(raw_models, "__await__"):
+                raw_models = await raw_models
+            models = _parse_model_list(raw_models)
+        else:
+            snapshot = make_provider(config, "default_agent")
+            models = await snapshot.provider.list_models()
+    except NotImplementedError:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "unsupported", "该服务不支持列出模型，请直接手填模型名称")
+    except Exception as exc:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "error", str(exc))
+    finally:
+        if snapshot is not None:
+            await snapshot.aclose()
+
+    return {
+        "provider": _PREVIEW_PROVIDER_NAME,
+        "label": "预览",
+        "status": "available",
+        "catalog_kind": spec.backend,
+        "models": models,
+        "model_count": len(models),
+        "message": "",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def provider_models_payload(repo: SettingsRepository, provider: str, client: Any | None = None) -> JsonObject:
@@ -623,6 +785,33 @@ def _agent_description(name: str, agent: AgentConfig) -> str:
         "solar_agent": "最高能力，适合最难任务，价格最高。",
     }
     return descriptions.get(name.lower(), "通用模型能力，适合按需分配任务。")
+
+
+def _chat_payload(config: ModelConfig) -> JsonObject:
+    """构造设置页“模型服务”表单的回填数据。
+
+    中文说明：
+    表单只关心“默认模型用的是哪个 Provider、什么协议、什么地址、什么模型”，
+    这里把这些信息收拢成一个对象，前端就不需要知道 default_agent 这个内部命名。
+    """
+
+    agent = config.agents.get("default_agent")
+    provider_name = str(agent.provider).strip() if agent is not None and agent.provider else ""
+    provider_config = config.providers.get(provider_name) if provider_name and provider_name != "auto" else None
+    backend = provider_config.backend if provider_config is not None else "openai_compat"
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError:
+        spec = None
+    return {
+        "provider_name": provider_name if provider_config is not None else "",
+        "backend": backend,
+        "api_base": provider_config.api_base if provider_config is not None else None,
+        "api_key": provider_config.api_key if provider_config is not None else None,
+        "model": agent.model_name if agent is not None else None,
+        "configured": provider_config is not None and spec is not None and _provider_configured(spec, provider_config),
+        "role_overrides": [name for name in _ROLE_OVERRIDE_AGENTS if name in config.agents],
+    }
 
 
 def _embedding_items(config: ModelConfig) -> list[JsonObject]:

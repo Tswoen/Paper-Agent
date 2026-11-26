@@ -13,7 +13,9 @@ from src.services.settings import (
     create_or_update_agent,
     delete_agent_settings,
     delete_provider_settings,
+    preview_provider_models,
     settings_payload,
+    save_chat_settings,
     update_agent_settings,
     update_embedding_profile,
     update_provider_settings,
@@ -100,6 +102,25 @@ def create_settings_router(repo: SettingsRepository) -> APIRouter:
 
         try:
             return update_embedding_profile(repo, name, await _json_body(request))
+        except SettingsError as exc:
+            return _settings_error_response(exc)
+
+    @router.put("")
+    async def save_settings(request: Request):
+        """一次性保存设置页的模型服务表单（原地合并，只改表单拥有的字段）。"""
+
+        try:
+            return save_chat_settings(repo, await _json_body(request))
+        except SettingsError as exc:
+            return _settings_error_response(exc)
+
+    @router.post("/provider-models/preview")
+    async def post_provider_models_preview(request: Request):
+        """用尚未保存的连接信息拉取模型目录，不读写配置文件。"""
+
+        try:
+            # 拉取目录会访问远端服务，provider 层是 async，直接 await。
+            return await preview_provider_models(await _json_body(request))
         except SettingsError as exc:
             return _settings_error_response(exc)
 

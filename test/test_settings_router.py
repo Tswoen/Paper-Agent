@@ -1,3 +1,4 @@
+import asyncio
 import tempfile
 import unittest
 
@@ -8,7 +9,7 @@ from src.graph.checkpointing import build_checkpoint_bundle
 from src.llm.config import CheckpointSettings
 from src.repositories.sessions.sqlite import SQLiteSessionRepository
 from src.repositories.settings.json import SettingsRepository
-from src.services.settings import provider_models_payload
+from src.services.settings import preview_provider_models, provider_models_payload
 
 
 class _FakeModels:
@@ -129,3 +130,144 @@ class SettingsFastApiTest(unittest.TestCase):
         self.assertEqual(payload["status"], "available")
         self.assertEqual(payload["models"][0]["id"], "gpt-test")
         self.assertEqual(repo.load(), before)
+
+    def test_get_settings_returns_chat_form_and_presets(self):
+        """验证设置快照里带有单卡表单的回填数据和服务商预设。"""
+
+        _, client = self._client()
+
+        response = client.get("/api/settings")
+        payload = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload["chat"]["provider_name"], "openai")
+        self.assertEqual(payload["chat"]["backend"], "openai")
+        self.assertEqual(payload["chat"]["api_key"], "sk-test")
+        self.assertEqual(payload["chat"]["model"], "gpt-5-mini")
+        self.assertTrue(payload["chat"]["configured"])
+        self.assertEqual(payload["chat"]["role_overrides"], [])
+        self.assertEqual(payload["presets"][0]["id"], "custom")
+        self.assertTrue(any(preset["id"] == "deepseek" for preset in payload["presets"]))
+
+    def test_save_chat_merges_only_form_fields(self):
+        """验证一次性保存只改表单拥有的字段，其它配置原样保留。"""
+
+        repo, client = self._client()
+        before = repo.load()
+
+        response = client.put(
+            "/api/settings",
+            json={"chat": {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-new", "model": "gpt-5"}},
+        )
+        payload = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(payload["chat"]["model"], "gpt-5")
+        self.assertEqual(payload["chat"]["api_key"], "sk-new")
+        after = repo.load()
+        agent = after["agents"]["default_agent"]
+        self.assertEqual(agent["provider"], "openai")
+        self.assertEqual(agent["model_name"], "gpt-5")
+        # 表单没有的字段不能被保存动作抹掉。
+        self.assertEqual(agent["max_tokens"], 100)
+        self.assertEqual(agent["context_window_tokens"], 8192)
+        self.assertEqual(after["embedding_profiles"], before["embedding_profiles"])
+        self.assertEqual(after["embedding_profiles"]["default_embedding"]["provider"], "openai")
+
+    def test_save_chat_keeps_hidden_fields_and_role_overrides(self):
+        """验证页面上看不见的调参字段、按角色覆盖的 agent 不会被保存动作改动。"""
+
+        repo, client = self._client()
+        data = repo.load()
+        data["providers"]["openai"].update({"timeout_s": 240, "max_retries": 0})
+        data["agents"]["default_agent"]["reasoning_effort"] = "none"
+        data["agents"]["luna_agent"] = {"provider": "openai", "model_name": "gpt-5-mini"}
+        repo.save(data)
+
+        response = client.put(
+            "/api/settings",
+            json={"chat": {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "", "model": "gpt-5"}},
+        )
+        payload = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        after = repo.load()
+        provider = after["providers"]["openai"]
+        self.assertEqual(provider["timeout_s"], 240)
+        self.assertEqual(provider["max_retries"], 0)
+        # 密钥留空表示不修改。
+        self.assertEqual(provider["api_key"], "sk-test")
+        self.assertEqual(after["agents"]["default_agent"]["reasoning_effort"], "none")
+        self.assertEqual(after["agents"]["luna_agent"]["model_name"], "gpt-5-mini")
+        self.assertEqual(payload["chat"]["role_overrides"], ["luna_agent"])
+
+    def test_save_chat_creates_default_agent_and_provider(self):
+        """验证配置里还没有默认模型时，保存会代为创建 default_agent 与 default Provider。"""
+
+        repo, client = self._client()
+        repo.save({"providers": {}, "agents": {}, "embedding_profiles": {}})
+
+        response = client.put(
+            "/api/settings",
+            json={"chat": {"backend": "openai_compat", "api_base": "https://api.deepseek.com", "api_key": "sk-ds", "model": "deepseek-chat"}},
+        )
+        payload = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        after = repo.load()
+        self.assertEqual(after["providers"]["default"]["backend"], "openai_compat")
+        self.assertEqual(after["providers"]["default"]["api_base"], "https://api.deepseek.com")
+        self.assertEqual(after["agents"]["default_agent"]["provider"], "default")
+        self.assertEqual(after["agents"]["default_agent"]["model_name"], "deepseek-chat")
+        self.assertTrue(payload["chat"]["configured"])
+
+    def test_save_chat_rejects_invalid_payload_without_writing(self):
+        """验证非法表单会被拒绝，且配置文件保持原样。"""
+
+        repo, client = self._client()
+        before = repo.load()
+        cases = [
+            ({}, 400),
+            ({"chat": {"backend": "nope", "api_base": "https://example.com/v1", "api_key": "k", "model": "m"}}, 404),
+            ({"chat": {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "k", "model": ""}}, 400),
+            ({"chat": {"backend": "openai_compat", "api_base": "", "api_key": "k", "model": "m"}}, 400),
+        ]
+        for body, status in cases:
+            with self.subTest(body=body):
+                response = client.put("/api/settings", json=body)
+                self.assertEqual(response.status_code, status)
+                self.assertIn("message", response.json()["error"])
+        self.assertEqual(repo.load(), before)
+
+    def test_preview_provider_models_is_read_only(self):
+        """验证不落盘的模型目录预览会返回目录，且不会读写配置文件。"""
+
+        repo, _ = self._client()
+        before = repo.load()
+
+        payload = asyncio.run(
+            preview_provider_models(
+                {"backend": "openai", "api_base": "https://api.openai.com/v1", "api_key": "sk-test"},
+                client=_FakeClient(),
+            )
+        )
+
+        self.assertEqual(payload["status"], "available")
+        self.assertEqual(payload["models"][0]["id"], "gpt-test")
+        self.assertEqual(payload["model_count"], 1)
+        self.assertNotIn("api_key", payload)
+        self.assertEqual(repo.load(), before)
+
+    def test_preview_provider_models_rejects_invalid_payload(self):
+        """验证预览接口的入参校验，不合法时不会访问远端服务。"""
+
+        _, client = self._client()
+        cases = [
+            ({}, 400),
+            ({"backend": "nope", "api_key": "k"}, 404),
+            ({"backend": "openai_compat", "api_key": "k"}, 400),
+        ]
+        for body, status in cases:
+            with self.subTest(body=body):
+                response = client.post("/api/settings/provider-models/preview", json=body)
+                self.assertEqual(response.status_code, status)
