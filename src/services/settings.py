@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
-from src.llm import make_provider
+from src.llm import LLMProvider, LLMResponse, make_provider
 from src.llm.config import (
     AgentConfig,
     EmbeddingProfile,
@@ -45,6 +45,12 @@ _PREVIEW_PROVIDER_NAME = "__preview__"
 # 中文说明：默认模型没有引用任何有效 Provider 时，保存只能新建一个；往配置里加一项必须有键名，
 # 这是全代码唯一会凭空产生 Provider 名字的地方。已有配置永远走不到这里，更不会被改名。
 FALLBACK_PROVIDER_NAME = "default"
+
+# 连通性探针的单次预算：推理模型的思考 token 也计入 max_tokens，
+# 16 这类极小预算会被思考吃光、正文留空，表现为“接口成功但返回内容为空”。
+CONNECTIVITY_PROBE_MAX_TOKENS = 256
+# 首次预算被思考吃光时换这个更大的预算再试一次；只重试一次，避免探针反复刷额度。
+CONNECTIVITY_PROBE_RETRY_MAX_TOKENS = 1024
 
 
 class SettingsError(Exception):
@@ -496,13 +502,76 @@ def _normalized_config(data: JsonObject) -> JsonObject:
     return data
 
 
+def _probe_content_missing(response: LLMResponse) -> bool:
+    """判断探针结果是不是“接口成功但没有正文”，且值得换更大预算重试。
+
+    中文说明：
+    1. finish_reason=length 说明预算被用光；推理模型的思考 token 也算进 max_tokens，
+       所以“只问一句 OK”同样可能因为思考而把正文挤成空；
+    2. finish_reason=None 说明上游返回 200 但 choices 为空这类畸形响应，重试一次成本很低；
+    3. finish_reason=stop 的空正文重试没有意义，直接按失败上报并把原因写清楚。
+    """
+
+    if not response.ok:
+        return False
+    if str(response.content or "").strip():
+        return False
+    return response.finish_reason in {"length", None}
+
+
+def _describe_empty_content(response: LLMResponse) -> str:
+    """把“接口成功但正文为空”翻译成能定位问题的一句话。"""
+
+    finish_reason = response.finish_reason or "unknown"
+    usage = response.usage if isinstance(response.usage, dict) else {}
+    budget = usage.get("completion_tokens")
+    details = usage.get("completion_tokens_details")
+    reasoning_tokens = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if finish_reason == "length":
+        parts = ["finish_reason=length"]
+        if isinstance(budget, int):
+            parts.append(f"completion_tokens={budget}")
+        if isinstance(reasoning_tokens, int):
+            parts.append(f"其中思考 token={reasoning_tokens}")
+        detail = "，".join(parts)
+        return (
+            "模型接口返回成功，但正文为空："
+            f"回答被长度上限截断（{detail}），可稍后重试或换用非推理模型"
+        )
+    if isinstance(reasoning_tokens, int) and reasoning_tokens > 0:
+        return (
+            "模型接口返回成功，但正文为空："
+            f"只产出了 {reasoning_tokens} 个思考 token（finish_reason={finish_reason}）"
+        )
+    return f"模型接口返回成功，但正文为空（finish_reason={finish_reason}）"
+
+
+async def _probe_chat(provider: LLMProvider, messages: list[JsonObject]) -> LLMResponse:
+    """按探测预算发起一次对话；空正文属于截断/畸形响应时，换更大预算再试一次。
+
+    中文说明：
+    1. 首次预算偏小是为了省钱，但推理模型的思考 token 也计入 max_tokens，
+       很容易把正文挤成空，所以空正文且 finish_reason 为 length/None 时才重试；
+    2. 只重试一次：重试结果无论是成功还是报错，都比“成功但空正文”更有信息量。
+    """
+
+    response = await provider.chat(messages, max_tokens=CONNECTIVITY_PROBE_MAX_TOKENS)
+    if not _probe_content_missing(response):
+        return response
+    return await provider.chat(messages, max_tokens=CONNECTIVITY_PROBE_RETRY_MAX_TOKENS)
+
+
 async def _test_agent_connectivity(config: ModelConfig, name: str, *, client: Any | None = None) -> JsonObject:
     """对指定智能体配置发起一次最小对话请求。
 
     中文说明：
     1. 这里只问一句“请只回复 OK”，尽量减少 token 消耗；
     2. 只要模型能正常返回任意非空文本，就说明这条配置是可用的；
-    3. 如果连 provider 都组装不起来，说明是配置问题，状态会标成 not_configured。
+    3. 如果连 provider 都组装不起来，说明是配置问题，状态会标成 not_configured；
+    4. 预算不能给得太小：推理模型的思考 token 也算进 max_tokens，16 这种预算会被
+       思考吃光而正文留空，看起来像“接口成功但内容为空”；预算与重试策略见 _probe_chat；
+    5. 不覆盖 temperature：部分网关只接受特定温度（如 Kimi 系只允许 1），
+       探针强塞 temperature=0 会把可用模型误判成不可用，因此沿用 agent 的生成参数。
     """
 
     agent = config.resolve_agent(name)
@@ -521,10 +590,11 @@ async def _test_agent_connectivity(config: ModelConfig, name: str, *, client: An
         )
 
     try:
-        response = await snapshot.provider.chat(
+        # 中文注释：探针不覆盖 temperature，沿用当前 agent 的生成参数（未配置时不发送）。
+        # 很多严格网关只接受特定温度（例如 Kimi 系只允许 1），强塞 0 会把可用模型误判成不可用。
+        response = await _probe_chat(
+            snapshot.provider,
             [{"role": "user", "content": "请只回复 OK"}],
-            temperature=0,
-            max_tokens=16,
         )
         if not response.ok:
             detail = response.content.strip() or "模型没有返回成功结果"
@@ -549,7 +619,7 @@ async def _test_agent_connectivity(config: ModelConfig, name: str, *, client: An
                 provider=agent.provider,
                 model=agent.model_name,
                 status="failed",
-                message="模型接口已返回成功状态，但返回内容为空",
+                message=_describe_empty_content(response),
                 latency_ms=_elapsed_ms(started_at),
                 finish_reason=response.finish_reason,
             )
