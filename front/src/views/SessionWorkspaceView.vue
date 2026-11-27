@@ -16,6 +16,7 @@ import {
 import { ApiRequestError, cancelSessionRun, createSession, fetchSessionThread, startSessionRun, subscribeSessionRun } from "../api/sessions";
 import SessionComposer from "../components/session/SessionComposer.vue";
 import ExecutionFlowStatus from "../components/session/ExecutionFlowStatus.vue";
+import MarkdownDocument from "../components/MarkdownDocument.vue";
 import TraceDrawer from "../components/session/TraceDrawer.vue";
 import StatusPill from "../components/StatusPill.vue";
 import { buildExecutionFlow } from "../lib/execution-flow";
@@ -628,7 +629,7 @@ function handleError(error: unknown, title: string) {
             <div class="session-final-result-head">
               <div><span class="eyebrow">Research Result</span><h3>最终综述</h3></div>
             </div>
-            <pre class="session-final-result-body">{{ finalResultMarkdown }}</pre>
+            <MarkdownDocument class="session-final-result-body" :content="finalResultMarkdown" />
           </section>
 
           <div v-else-if="threadLoading" class="session-empty session-workbench-loading">

@@ -3715,7 +3715,7 @@ body {
   font-family: var(--font-sans);
   font-size: 0.74rem;
   line-height: 1.85;
-  white-space: pre-wrap;
+  white-space: normal;
 }
 .session-main-column > .session-composer-card {
   margin-bottom: 2px;
