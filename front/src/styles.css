@@ -250,6 +250,18 @@ a {
   transform: translateY(-1px);
 }
 
+/* 中文注释：禁用态必须一眼能看出来，否则用户会以为按钮坏了——点了完全没反应。 */
+.button:disabled,
+.icon-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button:disabled:hover,
+.icon-button:disabled:hover {
+  transform: none;
+}
+
 .rotated {
   transform: rotate(180deg);
 }

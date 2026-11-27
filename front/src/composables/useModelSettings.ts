@@ -70,7 +70,10 @@ export function useModelSettings() {
     model: "",
   });
   // 最近一次加载或保存后的表单快照，用来判断有没有未保存的修改。
-  let savedSnapshot = "";
+  // 中文注释：必须是响应式的 ref。如果只是普通变量，保存后再把相同值写回表单时
+  // 不会触发任何响应式依赖变化，dirty 计算属性会一直返回缓存的 true，
+  // 表现为保存完仍显示“有未保存的修改”、按钮一直停在“保存并测试”。
+  const savedSnapshot = ref("");
   // 当前模型列表是用哪一份连接信息拉到的；连接信息一变，旧列表就不再可信。
   let fetchedFor = "";
 
@@ -79,7 +82,7 @@ export function useModelSettings() {
   const roleOverrides = computed(
     () => settings.value?.chat.role_overrides ?? [],
   );
-  const dirty = computed(() => snapshot() !== savedSnapshot);
+  const dirty = computed(() => snapshot() !== savedSnapshot.value);
 
   // 连接信息的签名：协议、地址、密钥任意一项变化，都会让已拉取的模型列表失效。
   const connectionSignature = computed(
@@ -148,7 +151,7 @@ export function useModelSettings() {
     try {
       settings.value = await getSettings();
       applyChat(settings.value.chat);
-      savedSnapshot = snapshot();
+      savedSnapshot.value = snapshot();
       resetCatalog();
       connectivity.value = null;
     } catch (error) {
@@ -231,7 +234,8 @@ export function useModelSettings() {
     return `未能获取模型列表：${detail}`;
   }
 
-  async function save(): Promise<void> {
+  /** 把表单写回配置文件；返回是否保存成功，供“保存并测试”决定要不要继续。 */
+  async function save(): Promise<boolean> {
     const model = form.model.trim();
     if (!model) {
       pushToast({
@@ -239,7 +243,7 @@ export function useModelSettings() {
         title: "缺少模型名称",
         description: "请选择或填写要使用的模型。",
       });
-      return;
+      return false;
     }
     saving.value = true;
     try {
@@ -250,22 +254,33 @@ export function useModelSettings() {
         model,
       });
       applyChat(settings.value.chat);
-      savedSnapshot = snapshot();
+      savedSnapshot.value = snapshot();
       connectivity.value = null;
       pushToast({
         tone: "success",
         title: "配置已保存",
         description: `${model} 已写回配置文件，下一次请求直接生效。`,
       });
+      return true;
     } catch (error) {
       handleError(error, "保存模型配置失败");
+      return false;
     } finally {
       saving.value = false;
     }
   }
 
   async function testConnection(): Promise<void> {
-    // 中文注释：测试的是已保存的配置，走现有的连通性接口；默认模型的名称由后端快照给出。
+    // 中文注释：正在测试或正在保存时忽略重复点击，避免连点触发两次保存/两次探针。
+    if (testing.value || saving.value) {
+      return;
+    }
+    // 中文注释：测试永远针对“已保存”的配置。表单还有未保存改动时先落盘，
+    // 否则测的还是旧模型，用户会以为测试没生效。
+    if (dirty.value && !(await save())) {
+      return;
+    }
+    // 中文注释：走现有的连通性接口；默认模型的名称由后端快照给出。
     const agentName = settings.value?.active_agent;
     if (!agentName) {
       pushToast({

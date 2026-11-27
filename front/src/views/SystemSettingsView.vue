@@ -50,6 +50,37 @@ const defaultApiBase = computed(
   () => providerTypes.value.find((item) => item.name === form.backend)?.default_api_base || "",
 );
 
+// 中文说明：测试连接测试的是“已保存”的配置。有未保存改动时按钮直接写“保存并测试”，
+// 并允许点击（先保存再调用）；文案、悬停提示、禁用状态都从这一处推导，避免三处判断走样。
+const testAction = computed(() => {
+  if (testing.value) {
+    return {
+      label: "测试中...",
+      title: "正在用已保存的配置发起真实调用，请稍候",
+      disabled: true,
+    };
+  }
+  if (dirty.value) {
+    return {
+      label: "保存并测试",
+      title: "有未保存的修改：点击会先保存，再用新配置发起一次最小真实调用",
+      disabled: saving.value,
+    };
+  }
+  if (!configured.value) {
+    return {
+      label: "测试连接",
+      title: "当前保存的配置不完整（缺少 Base URL 或 API Key），请补全并保存后再测试",
+      disabled: true,
+    };
+  }
+  return {
+    label: "测试连接",
+    title: "用已保存的配置发起一次最小真实调用",
+    disabled: saving.value,
+  };
+});
+
 onMounted(load);
 
 function onPresetChange(event: Event) {
@@ -214,18 +245,21 @@ function onPresetChange(event: Event) {
             <component :is="connectivity.tone === 'success' ? CircleCheck : CircleAlert" :size="15" />
             {{ connectivity.text }}
           </span>
-          <span v-else-if="dirty" class="connectivity">有未保存的修改</span>
+          <span v-else-if="dirty" class="connectivity">有未保存的修改，点“保存并测试”一步完成</span>
+          <span v-else-if="!configured" class="connectivity" data-tone="warning">
+            配置不完整，请填写 Base URL / API Key 并保存
+          </span>
           <span v-else class="connectivity">保存后下一次请求直接生效</span>
           <div class="foot-actions">
             <button
               class="button secondary"
               type="button"
-              :disabled="testing || dirty || !configured"
-              :title="dirty ? '请先保存，再测试连接' : '用已保存的配置发起一次最小真实调用'"
+              :disabled="testAction.disabled"
+              :title="testAction.title"
               @click="testConnection"
             >
               <PlugZap :size="16" />
-              {{ testing ? "测试中..." : "测试连接" }}
+              {{ testAction.label }}
             </button>
             <button class="button primary" type="submit" :disabled="saving">
               <Save :size="16" />
