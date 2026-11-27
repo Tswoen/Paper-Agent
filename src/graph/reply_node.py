@@ -191,7 +191,7 @@ def _build_final_markdown(*, topic: str, writing_report: JsonObject) -> str:
         if isinstance(item, dict) and str(item.get("citation") or "").strip()
     ]
     if reference_lines:
-        blocks.append("## 参考文献\n\n" + "\n".join(reference_lines))
+        blocks.append("## 参考文献\n\n" + "\n\n".join(reference_lines))
     return "\n\n".join(blocks).strip() + ("\n" if blocks else "")
 
 

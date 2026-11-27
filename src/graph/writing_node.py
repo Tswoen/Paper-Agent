@@ -868,7 +868,7 @@ def _compose_content_markdown(
 def _references_markdown(references: list[JsonObject]) -> str:
     """把结构化参考文献条目拼成带编号的 Markdown 文本。"""
 
-    return "\n".join(
+    return "\n\n".join(
         f"[{item.get('index')}] {item.get('citation')}"
         for item in references
         if str(item.get("citation") or "").strip()
