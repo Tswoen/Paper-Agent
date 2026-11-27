@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { AlertCircle, LoaderCircle } from "lucide-vue-next";
+import { AlertCircle, LoaderCircle, Plus, Settings } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
-import { RouterView, useRoute, useRouter } from "vue-router";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import { createSession, deleteSession, listSessions } from "./api/sessions";
 import AppSidebar from "./components/AppSidebar.vue";
@@ -177,6 +177,38 @@ function handleError(error: unknown, title: string) {
       @remove-session="requestSessionRemoval"
     />
     <main class="app-main">
+      <header class="mobile-appbar">
+        <RouterLink class="mobile-appbar-brand" to="/sessions" aria-label="Paper Agent 会话工作台">
+          <span>PA</span><strong>Paper Agent</strong>
+        </RouterLink>
+        <div class="mobile-appbar-actions">
+          <select
+            v-if="route.name === 'sessions'"
+            class="mobile-session-picker"
+            :value="selectedSessionKey"
+            aria-label="切换研究会话"
+            @change="selectSession(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">新建研究</option>
+            <option v-for="session in sessions" :key="session.key" :value="session.key">
+              {{ session.title || '未命名会话' }}
+            </option>
+          </select>
+          <button
+            class="mobile-icon-button"
+            type="button"
+            :disabled="creatingSession"
+            aria-label="新建研究"
+            @click="createNewSession"
+          >
+            <LoaderCircle v-if="creatingSession" class="spinning" :size="16" />
+            <Plus v-else :size="17" />
+          </button>
+          <RouterLink class="mobile-icon-button" to="/settings" aria-label="系统设置">
+            <Settings :size="17" />
+          </RouterLink>
+        </div>
+      </header>
       <RouterView v-slot="{ Component }">
         <component
           :is="Component"
