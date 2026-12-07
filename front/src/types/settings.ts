@@ -82,6 +82,45 @@ export interface SettingsPayload {
   apply_state: string;
   runtime_capabilities: Record<string, boolean>;
   surface: string;
+  /** 设置页单卡表单的回填数据：默认模型当前使用的连接信息。 */
+  chat: ChatSettings;
+  /** 服务商预设：只负责填充接口协议和默认地址。 */
+  presets: VendorPreset[];
+}
+
+export interface ChatSettings {
+  provider_name: string;
+  backend: string;
+  api_base: string | null;
+  api_key: string | null;
+  model: string | null;
+  configured: boolean;
+  /** 默认模型之外的所有模型档位，它们不跟随设置页里的模型。 */
+  role_overrides: string[];
+}
+
+export interface VendorPreset {
+  id: string;
+  label: string;
+  backend: string | null;
+  api_base: string | null;
+}
+
+/** 一次性保存时提交的表单内容；api_key 留空表示不修改。 */
+export interface ChatSettingsPayload {
+  backend: string;
+  api_base: string;
+  api_key?: string;
+  model: string;
+}
+
+/** 不落盘拉取模型列表时提交的连接信息。 */
+export interface ProviderModelsPreviewPayload {
+  backend: string;
+  api_base?: string;
+  api_key?: string;
+  /** 当前编辑的已保存 Provider 的名字，由后端回填给出；地址未变时后端会补上它的高级字段。 */
+  provider_name?: string;
 }
 
 export interface ProviderModelItem {

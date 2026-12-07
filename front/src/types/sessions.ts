@@ -143,6 +143,7 @@ export interface SessionRuntimeEvent {
   timestamp?: string;
   stream_seq?: number;
   event_id?: string;
+  thread_id?: string;
   role?: "user" | "assistant" | "system";
   kind?: string;
   content?: string;
@@ -215,6 +216,9 @@ export interface UIRuntimeTimelineEvent {
   total: number | null;
   inputTokens: number;
   outputTokens: number;
+  ownInputTokens: number;
+  ownOutputTokens: number;
+  threadId: string | null;
   raw: SessionRuntimeEvent;
 }
 

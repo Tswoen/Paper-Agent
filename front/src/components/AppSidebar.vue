@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import {
-  ChevronLeft,
-  History,
-  LoaderCircle,
-  MessageSquareText,
-  PanelsTopLeft,
-  Plus,
-  Trash2,
-  UserRound,
-  Workflow,
-} from "lucide-vue-next";
+import { ChevronLeft, History, LoaderCircle, MessageSquareText, Plus, Settings, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -50,65 +40,34 @@ const groupedSessions = computed(() => {
 
 const compactSessions = computed(() => props.sessions.slice(0, 6));
 
-/** 中文注释：把会话按更新时间分成几个简单区域，让历史列表更像“最近对话”，不会一长串看不清。 */
 function sessionBucket(value: string) {
   const updatedAt = new Date(value);
-  if (Number.isNaN(updatedAt.getTime())) {
-    return "earlier";
-  }
-
+  if (Number.isNaN(updatedAt.getTime())) return "earlier";
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const updatedStart = new Date(updatedAt.getFullYear(), updatedAt.getMonth(), updatedAt.getDate()).getTime();
   const dayGap = Math.floor((todayStart - updatedStart) / 86_400_000);
-
-  if (dayGap <= 0) {
-    return "today";
-  }
-  if (dayGap < 7) {
-    return "week";
-  }
+  if (dayGap <= 0) return "today";
+  if (dayGap < 7) return "week";
   return "earlier";
 }
 
-/** 中文注释：侧栏空间有限，所以时间只显示用户最容易理解的短格式。 */
 function formatUpdatedAt(value: string) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "刚刚";
-  }
-
+  if (Number.isNaN(date.getTime())) return "刚刚";
   const now = new Date();
-  const isToday = date.toDateString() === now.toDateString();
-  if (isToday) {
-    return new Intl.DateTimeFormat("zh-CN", {
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
+  if (date.toDateString() === now.toDateString()) {
+    return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(date);
   }
-
-  return new Intl.DateTimeFormat("zh-CN", {
-    month: "short",
-    day: "numeric",
-  }).format(date);
+  return new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" }).format(date);
 }
 
 function statusLabel(status: SessionStatus) {
-  if (status === "running") {
-    return "运行中";
-  }
-  if (status === "cancel_requested") {
-    return "正在停止";
-  }
-  if (status === "cancelled") {
-    return "已停止";
-  }
-  if (status === "completed") {
-    return "已完成";
-  }
-  if (status === "failed") {
-    return "失败";
-  }
+  if (status === "running") return "运行中";
+  if (status === "cancel_requested") return "正在停止";
+  if (status === "cancelled") return "已停止";
+  if (status === "completed") return "已完成";
+  if (status === "failed") return "失败";
   return "未开始";
 }
 </script>
@@ -116,73 +75,38 @@ function statusLabel(status: SessionStatus) {
 <template>
   <aside class="sidebar" :data-collapsed="collapsed">
     <div class="sidebar-head">
-      <div class="brand-lockup">
-        <div class="brand-mark">PA</div>
-        <div v-if="!collapsed" class="brand-copy">
-          <span class="eyebrow">Papers Agents</span>
-          <strong>Console</strong>
-        </div>
-      </div>
+      <RouterLink class="brand-lockup" to="/sessions" aria-label="Paper Agent 首页">
+        <span class="brand-mark">PA</span>
+        <span v-if="!collapsed" class="brand-copy"><strong>Paper Agent</strong></span>
+      </RouterLink>
       <button
-        class="icon-button"
+        class="icon-button sidebar-collapse-button"
         type="button"
         :aria-label="collapsed ? '展开导航' : '收起导航'"
         @click="emit('toggle')"
       >
-        <ChevronLeft :size="16" :class="{ rotated: collapsed }" />
+        <ChevronLeft :size="15" :class="{ rotated: collapsed }" />
       </button>
     </div>
 
-    <nav class="sidebar-nav" aria-label="主导航">
-      <RouterLink
-        class="nav-item"
-        :class="{ active: route.name === 'sessions' }"
-        to="/sessions"
-      >
-        <Workflow :size="18" />
-        <span v-if="!collapsed">会话工作台</span>
-      </RouterLink>
-
-      <RouterLink
-        class="nav-item"
-        :class="{ active: route.name === 'settings' }"
-        to="/settings"
-      >
-        <PanelsTopLeft :size="18" />
-        <span v-if="!collapsed">系统配置</span>
-      </RouterLink>
-    </nav>
+    <button
+      class="sidebar-new-research"
+      type="button"
+      :disabled="creatingSession"
+      :aria-label="creatingSession ? '正在创建研究' : '新建研究'"
+      @click="emit('createSession')"
+    >
+      <LoaderCircle v-if="creatingSession" class="spinning" :size="15" />
+      <Plus v-else :size="16" />
+      <span v-if="!collapsed">新建研究</span>
+    </button>
 
     <section class="sidebar-history" aria-label="历史会话">
       <div v-if="!collapsed" class="sidebar-history-head">
-        <div>
-          <span class="eyebrow">History</span>
-          <h2>历史会话</h2>
-        </div>
-        <button
-          class="icon-button sidebar-history-create"
-          type="button"
-          :disabled="creatingSession"
-          aria-label="新建会话"
-          @click="emit('createSession')"
-        >
-          <LoaderCircle v-if="creatingSession" class="spinning" :size="15" />
-          <Plus v-else :size="16" />
-        </button>
+        <h2>最近研究</h2>
       </div>
 
       <div v-if="collapsed" class="sidebar-history-compact">
-        <button
-          class="icon-button sidebar-history-create"
-          type="button"
-          :disabled="creatingSession"
-          aria-label="新建会话"
-          @click="emit('createSession')"
-        >
-          <LoaderCircle v-if="creatingSession" class="spinning" :size="15" />
-          <Plus v-else :size="16" />
-        </button>
-
         <button
           v-for="session in compactSessions"
           :key="session.key"
@@ -205,7 +129,7 @@ function statusLabel(status: SessionStatus) {
 
         <div v-else-if="!sessions.length" class="sidebar-history-state">
           <History :size="16" />
-          <span>暂无历史，先新建一个主题。</span>
+          <span>暂无历史，先开始一个研究主题。</span>
         </div>
 
         <div v-else class="sidebar-session-list">
@@ -225,8 +149,7 @@ function statusLabel(status: SessionStatus) {
             >
               <span class="sidebar-session-accent" aria-hidden="true"></span>
               <span class="sidebar-session-main">
-                <span class="sidebar-session-title">{{ session.title || '未命名会话' }}</span>
-                <span class="sidebar-session-preview">{{ session.preview || '等待输入主题' }}</span>
+                <span class="sidebar-session-title">{{ session.title || "未命名会话" }}</span>
                 <span class="sidebar-session-meta">
                   <span class="sidebar-session-status-dot" aria-hidden="true"></span>
                   <span>{{ statusLabel(session.status) }}</span>
@@ -241,7 +164,6 @@ function statusLabel(status: SessionStatus) {
                 @click.stop="emit('removeSession', session.key)"
               >
                 <Trash2 :size="13" />
-                <span>删除</span>
               </button>
             </div>
           </div>
@@ -249,11 +171,16 @@ function statusLabel(status: SessionStatus) {
       </template>
     </section>
 
-    <!-- 底部固定用户信息，给工作台保留一个稳定的个人入口。 -->
-    <div v-if="!collapsed" class="sidebar-user">
-      <span class="sidebar-user-avatar"><UserRound :size="16" /></span>
-      <span class="sidebar-user-copy"><strong>User Name</strong><small>user@example.com</small></span>
-      <ChevronLeft class="sidebar-user-chevron" :size="14" />
+    <div class="sidebar-bottom">
+      <RouterLink
+        class="sidebar-settings-link"
+        :class="{ active: route.name === 'settings' }"
+        to="/settings"
+      >
+        <Settings :size="16" />
+        <span v-if="!collapsed">系统设置</span>
+      </RouterLink>
+      <div v-if="!collapsed" class="sidebar-local-status"><span aria-hidden="true"></span>本地工作区 · 已保存</div>
     </div>
   </aside>
 </template>

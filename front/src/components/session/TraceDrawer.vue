@@ -922,13 +922,25 @@ function formatRawEvent(value: unknown) {
   }
 
   .trace-drawer-body {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .trace-tree-panel {
+    flex: 0 0 auto;
+    max-height: 34vh;
     overflow: auto;
   }
 
-  .trace-tree-panel,
   .trace-detail-panel {
+    flex: 0 0 auto;
+    min-height: auto;
     overflow: visible;
+  }
+
+  .trace-detail-tabs {
+    position: static;
   }
 }
 

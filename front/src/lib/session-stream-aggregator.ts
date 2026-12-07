@@ -346,44 +346,45 @@ export class SessionStreamAggregator {
     item.showContent = event.show_content ?? event.message ?? event.content ?? item.showContent;
     item.detailContent = normalizeDetailContent(event.detail_content ?? item.detailContent);
     item.metadata = { ...item.metadata, ...metadata };
-    item.createdAt = event.created_at ?? event.timestamp ?? item.createdAt;
+    item.createdAt = item.createdAt ?? event.created_at ?? event.timestamp ?? null;
     item.updatedAt = event.updated_at ?? event.timestamp ?? item.updatedAt;
     item.completedAt = event.completed_at ?? (FINISHED_STATUSES.has(item.status) ? item.updatedAt : item.completedAt);
     item.isCollapsed = item.status === "completed";
     item.completed = typeof metadata.completed === "number" ? metadata.completed : item.completed;
     item.total = typeof metadata.total === "number" ? metadata.total : item.total;
     if (typeof event.input_tokens === "number") {
-      item.inputTokens = Math.max(0, event.input_tokens);
+      item.ownInputTokens = Math.max(0, event.input_tokens);
     } else if (typeof metadata.input_tokens === "number") {
-      item.inputTokens = Math.max(0, metadata.input_tokens);
+      item.ownInputTokens = Math.max(0, metadata.input_tokens);
     }
     if (typeof event.output_tokens === "number") {
-      item.outputTokens = Math.max(0, event.output_tokens);
+      item.ownOutputTokens = Math.max(0, event.output_tokens);
     } else if (typeof metadata.output_tokens === "number") {
-      item.outputTokens = Math.max(0, metadata.output_tokens);
+      item.ownOutputTokens = Math.max(0, metadata.output_tokens);
     }
+    item.threadId = typeof event.thread_id === "string" && event.thread_id ? event.thread_id : item.threadId;
     item.raw = event;
   }
 
   /** 叶子卡片使用模型返回值，父卡片只显示当前所有子卡片的合计。 */
   private recalculateTokenTotals() {
     const update = (event: UIRuntimeTimelineEvent): { input: number; output: number } => {
-      if (event.children.length === 0) {
-        return { input: event.inputTokens, output: event.outputTokens };
-      }
-      const total = event.children.reduce(
+      const childTotal = event.children.reduce(
         (sum, child) => {
-          const childTotal = update(child);
+          const nested = update(child);
           return {
-            input: sum.input + childTotal.input,
-            output: sum.output + childTotal.output,
+            input: sum.input + nested.input,
+            output: sum.output + nested.output,
           };
         },
         { input: 0, output: 0 },
       );
-      event.inputTokens = total.input;
-      event.outputTokens = total.output;
-      return total;
+      // 父节点既可能自己产生用量，也可能聚合子节点；两者必须相加，不能互相覆盖。
+      const ownInput = Number.isFinite(event.ownInputTokens) ? event.ownInputTokens : 0;
+      const ownOutput = Number.isFinite(event.ownOutputTokens) ? event.ownOutputTokens : 0;
+      event.inputTokens = ownInput + childTotal.input;
+      event.outputTokens = ownOutput + childTotal.output;
+      return { input: event.inputTokens, output: event.outputTokens };
     };
 
     for (const event of this.runtimeEvents) {
@@ -551,6 +552,9 @@ export class SessionStreamAggregator {
       metadata: { ...event.metadata },
       inputTokens: event.inputTokens,
       outputTokens: event.outputTokens,
+      ownInputTokens: event.ownInputTokens,
+      ownOutputTokens: event.ownOutputTokens,
+      threadId: event.threadId,
       children: event.children.map((child) => this.cloneRuntimeEvent(child)),
     };
   }

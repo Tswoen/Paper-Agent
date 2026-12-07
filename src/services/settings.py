@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
-from src.llm import make_provider
+from src.llm import LLMProvider, LLMResponse, make_provider
 from src.llm.config import (
     AgentConfig,
     EmbeddingProfile,
     ModelConfig,
     ProviderConfig,
+    SystemConfig,
     _embedding_profiles_from_dict,
     _provider_from_dict,
 )
@@ -20,6 +21,36 @@ from src.repositories.settings.json import SettingsRepository
 
 
 JsonObject = dict[str, Any]
+
+# 常见厂商预设：只负责把“接口协议 + 默认地址”填进设置页表单，不参与任何运行时逻辑。
+# 中文说明：OpenAI 兼容的厂商统一走 openai_compat，只有 OpenAI / Anthropic 官方使用各自的协议类型；
+# 地址值需要和各厂商文档中的 base_url 保持一致（SDK 会在后面自行拼接 /chat/completions）。
+VENDOR_PRESETS: tuple[JsonObject, ...] = (
+    {"id": "custom", "label": "自定义", "backend": None, "api_base": None},
+    # 中文说明：OpenAI / Anthropic 官方的地址直接取注册表里的默认值，避免两处各写一份之后不一致。
+    {"id": "openai", "label": "OpenAI", "backend": "openai", "api_base": PROVIDERS["openai"].default_api_base},
+    {"id": "deepseek", "label": "DeepSeek", "backend": "openai_compat", "api_base": "https://api.deepseek.com"},
+    {"id": "anthropic", "label": "Anthropic", "backend": "anthropic", "api_base": PROVIDERS["anthropic"].default_api_base},
+    {"id": "moonshot", "label": "Moonshot Kimi", "backend": "openai_compat", "api_base": "https://api.moonshot.cn/v1"},
+    {"id": "zhipu", "label": "智谱 GLM", "backend": "openai_compat", "api_base": "https://open.bigmodel.cn/api/paas/v4"},
+    {"id": "dashscope", "label": "阿里云百炼", "backend": "openai_compat", "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+    {"id": "volcengine", "label": "火山方舟", "backend": "openai_compat", "api_base": "https://ark.cn-beijing.volces.com/api/v3"},
+    {"id": "siliconflow", "label": "硅基流动", "backend": "openai_compat", "api_base": "https://api.siliconflow.cn/v1"},
+    {"id": "openrouter", "label": "OpenRouter", "backend": "openai_compat", "api_base": "https://openrouter.ai/api/v1"},
+    {"id": "ollama", "label": "Ollama（本地）", "backend": "openai_compat", "api_base": "http://127.0.0.1:11434/v1"},
+)
+
+# 模型目录预览使用的临时名称，只存在于内存里的临时配置，不会写进配置文件。
+_PREVIEW_PROVIDER_NAME = "__preview__"
+# 中文说明：默认模型没有引用任何有效 Provider 时，保存只能新建一个；往配置里加一项必须有键名，
+# 这是全代码唯一会凭空产生 Provider 名字的地方。已有配置永远走不到这里，更不会被改名。
+FALLBACK_PROVIDER_NAME = "default"
+
+# 连通性探针的单次预算：推理模型的思考 token 也计入 max_tokens，
+# 16 这类极小预算会被思考吃光、正文留空，表现为“接口成功但返回内容为空”。
+CONNECTIVITY_PROBE_MAX_TOKENS = 256
+# 首次预算被思考吃光时换这个更大的预算再试一次；只重试一次，避免探针反复刷额度。
+CONNECTIVITY_PROBE_RETRY_MAX_TOKENS = 1024
 
 
 class SettingsError(Exception):
@@ -92,6 +123,9 @@ def settings_payload(repo: SettingsRepository, agent_name: str | None = None) ->
             "configured_model_connectivity_test": True,
         },
         "surface": "model_settings",
+        # 中文注释：chat 是设置页单卡表单的回填数据，presets 是服务商预设；两者都只是既有配置的另一种视图。
+        "chat": _chat_payload(config),
+        "presets": [dict(preset) for preset in VENDOR_PRESETS],
     }
 
 
@@ -219,6 +253,119 @@ def update_embedding_profile(repo: SettingsRepository, name: str, patch: JsonObj
     _validate_embedding(data, profile)
     repo.save(data)
     return settings_payload(repo)
+
+
+def save_chat_settings(repo: SettingsRepository, patch: JsonObject) -> JsonObject:
+    """一次性保存设置页“模型服务”表单。
+
+    中文说明：
+    表单上的字段在配置文件里分属两处：协议、地址、密钥属于 Provider，模型属于 agent。
+    这里按“只改表单拥有的字段”的原则原地合并，文件里的其它内容（超时、额外请求头、
+    reasoning_effort、按角色覆盖的 agent、embedding 配置、其它 Provider）一律不动，
+    避免一次保存把用户手调过的参数悄悄抹掉。整个过程一次读、一次写，不会留下半套配置。
+    """
+
+    chat = patch.get("chat")
+    if not isinstance(chat, dict):
+        raise SettingsError("chat is required")
+    backend = str(chat.get("backend") or "").strip()
+    if not backend:
+        raise SettingsError("backend is required")
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError as exc:
+        raise SettingsError(str(exc), 404) from exc
+    api_base = str(chat.get("api_base") or "").strip()
+    if not api_base and not spec.default_api_base:
+        raise SettingsError(f"{backend} 没有默认地址，请填写 Base URL")
+    model = str(chat.get("model") or "").strip()
+    if not model:
+        raise SettingsError("model is required")
+
+    data = _normalized_config(repo.load())
+    agents = _agents(data)
+    agent = agents.get("default_agent")
+    if not isinstance(agent, dict):
+        # 中文注释：还没有默认模型时由接口代为创建，使用者在页面上不需要知道这个名字。
+        agent = {"label": "Default Agent"}
+        agents["default_agent"] = agent
+    providers = _providers(data)
+    # 中文注释：目标 Provider 就是默认模型当前引用的那个，原地更新，不新建、不改名，
+    # 代码里不需要知道它叫什么；只有引用缺失或失效时才使用兜底名新建。
+    provider_name = str(agent.get("provider") or "").strip()
+    if provider_name not in providers:
+        provider_name = FALLBACK_PROVIDER_NAME
+    provider = providers.setdefault(provider_name, {})
+    if not isinstance(provider, dict):
+        raise SettingsError(f"provider config must be an object: {provider_name}")
+
+    provider["backend"] = backend
+    provider["api_base"] = api_base
+    api_key = chat.get("api_key")
+    if isinstance(api_key, str) and api_key.strip():
+        # 中文注释：密钥留空表示“不修改”，避免输入框没有回填时把已有密钥清掉。
+        provider["api_key"] = api_key.strip()
+    agent["provider"] = provider_name
+    agent["model_name"] = model
+
+    repo.save(data)
+    return settings_payload(repo)
+
+
+async def preview_provider_models(
+    repo: SettingsRepository,
+    payload: JsonObject,
+    *,
+    client: Any | None = None,
+) -> JsonObject:
+    """用表单里尚未保存的连接信息拉取模型目录，只读取配置文件、绝不写入。
+
+    中文说明：
+    设置页需要“先看到有哪些模型再保存”，尤其是切换服务商时密钥还没落盘。
+    这里用请求里的连接信息在内存中拼一份临时配置去拉目录，返回结构与
+    provider-models 接口保持一致，前端可以直接复用同一套类型；密钥不会出现在返回值里。
+    额外请求头 / 请求体是表单上没有的高级字段，所以请求里可以带上 provider_name，
+    由这里从已保存的 Provider 里把它们取出来补上；为了避免把内网令牌发给别家，
+    只有表单里的地址和已保存的地址指向同一个服务时才补，见 _build_preview_config。
+    """
+
+    config, spec = _build_preview_config(payload, _saved_provider(repo, payload))
+    try:
+        _, resolved = config.resolve_provider_config(config.agents["default_agent"])
+    except ValueError as exc:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "missing_api_base", str(exc))
+    if _provider_requires_key(spec) and not resolved.api_key:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "not_configured", "请先填写 API Key 再拉取模型列表")
+
+    snapshot = None
+    try:
+        if client is not None:
+            # 测试或特殊调用方可以继续传假 client，正式路径统一走 provider.list_models。
+            raw_models = client.models.list()
+            if hasattr(raw_models, "__await__"):
+                raw_models = await raw_models
+            models = _parse_model_list(raw_models)
+        else:
+            snapshot = make_provider(config, "default_agent")
+            models = await snapshot.provider.list_models()
+    except NotImplementedError:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "unsupported", "该服务不支持列出模型，请直接手填模型名称")
+    except Exception as exc:
+        return _models_status(_PREVIEW_PROVIDER_NAME, "error", str(exc))
+    finally:
+        if snapshot is not None:
+            await snapshot.aclose()
+
+    return {
+        "provider": _PREVIEW_PROVIDER_NAME,
+        "label": "预览",
+        "status": "available",
+        "catalog_kind": spec.backend,
+        "models": models,
+        "model_count": len(models),
+        "message": "",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def provider_models_payload(repo: SettingsRepository, provider: str, client: Any | None = None) -> JsonObject:
@@ -355,13 +502,76 @@ def _normalized_config(data: JsonObject) -> JsonObject:
     return data
 
 
+def _probe_content_missing(response: LLMResponse) -> bool:
+    """判断探针结果是不是“接口成功但没有正文”，且值得换更大预算重试。
+
+    中文说明：
+    1. finish_reason=length 说明预算被用光；推理模型的思考 token 也算进 max_tokens，
+       所以“只问一句 OK”同样可能因为思考而把正文挤成空；
+    2. finish_reason=None 说明上游返回 200 但 choices 为空这类畸形响应，重试一次成本很低；
+    3. finish_reason=stop 的空正文重试没有意义，直接按失败上报并把原因写清楚。
+    """
+
+    if not response.ok:
+        return False
+    if str(response.content or "").strip():
+        return False
+    return response.finish_reason in {"length", None}
+
+
+def _describe_empty_content(response: LLMResponse) -> str:
+    """把“接口成功但正文为空”翻译成能定位问题的一句话。"""
+
+    finish_reason = response.finish_reason or "unknown"
+    usage = response.usage if isinstance(response.usage, dict) else {}
+    budget = usage.get("completion_tokens")
+    details = usage.get("completion_tokens_details")
+    reasoning_tokens = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if finish_reason == "length":
+        parts = ["finish_reason=length"]
+        if isinstance(budget, int):
+            parts.append(f"completion_tokens={budget}")
+        if isinstance(reasoning_tokens, int):
+            parts.append(f"其中思考 token={reasoning_tokens}")
+        detail = "，".join(parts)
+        return (
+            "模型接口返回成功，但正文为空："
+            f"回答被长度上限截断（{detail}），可稍后重试或换用非推理模型"
+        )
+    if isinstance(reasoning_tokens, int) and reasoning_tokens > 0:
+        return (
+            "模型接口返回成功，但正文为空："
+            f"只产出了 {reasoning_tokens} 个思考 token（finish_reason={finish_reason}）"
+        )
+    return f"模型接口返回成功，但正文为空（finish_reason={finish_reason}）"
+
+
+async def _probe_chat(provider: LLMProvider, messages: list[JsonObject]) -> LLMResponse:
+    """按探测预算发起一次对话；空正文属于截断/畸形响应时，换更大预算再试一次。
+
+    中文说明：
+    1. 首次预算偏小是为了省钱，但推理模型的思考 token 也计入 max_tokens，
+       很容易把正文挤成空，所以空正文且 finish_reason 为 length/None 时才重试；
+    2. 只重试一次：重试结果无论是成功还是报错，都比“成功但空正文”更有信息量。
+    """
+
+    response = await provider.chat(messages, max_tokens=CONNECTIVITY_PROBE_MAX_TOKENS)
+    if not _probe_content_missing(response):
+        return response
+    return await provider.chat(messages, max_tokens=CONNECTIVITY_PROBE_RETRY_MAX_TOKENS)
+
+
 async def _test_agent_connectivity(config: ModelConfig, name: str, *, client: Any | None = None) -> JsonObject:
     """对指定智能体配置发起一次最小对话请求。
 
     中文说明：
     1. 这里只问一句“请只回复 OK”，尽量减少 token 消耗；
     2. 只要模型能正常返回任意非空文本，就说明这条配置是可用的；
-    3. 如果连 provider 都组装不起来，说明是配置问题，状态会标成 not_configured。
+    3. 如果连 provider 都组装不起来，说明是配置问题，状态会标成 not_configured；
+    4. 预算不能给得太小：推理模型的思考 token 也算进 max_tokens，16 这种预算会被
+       思考吃光而正文留空，看起来像“接口成功但内容为空”；预算与重试策略见 _probe_chat；
+    5. 不覆盖 temperature：部分网关只接受特定温度（如 Kimi 系只允许 1），
+       探针强塞 temperature=0 会把可用模型误判成不可用，因此沿用 agent 的生成参数。
     """
 
     agent = config.resolve_agent(name)
@@ -380,10 +590,11 @@ async def _test_agent_connectivity(config: ModelConfig, name: str, *, client: An
         )
 
     try:
-        response = await snapshot.provider.chat(
+        # 中文注释：探针不覆盖 temperature，沿用当前 agent 的生成参数（未配置时不发送）。
+        # 很多严格网关只接受特定温度（例如 Kimi 系只允许 1），强塞 0 会把可用模型误判成不可用。
+        response = await _probe_chat(
+            snapshot.provider,
             [{"role": "user", "content": "请只回复 OK"}],
-            temperature=0,
-            max_tokens=16,
         )
         if not response.ok:
             detail = response.content.strip() or "模型没有返回成功结果"
@@ -408,7 +619,7 @@ async def _test_agent_connectivity(config: ModelConfig, name: str, *, client: An
                 provider=agent.provider,
                 model=agent.model_name,
                 status="failed",
-                message="模型接口已返回成功状态，但返回内容为空",
+                message=_describe_empty_content(response),
                 latency_ms=_elapsed_ms(started_at),
                 finish_reason=response.finish_reason,
             )
@@ -623,6 +834,107 @@ def _agent_description(name: str, agent: AgentConfig) -> str:
         "solar_agent": "最高能力，适合最难任务，价格最高。",
     }
     return descriptions.get(name.lower(), "通用模型能力，适合按需分配任务。")
+
+
+def _saved_provider(repo: SettingsRepository, payload: JsonObject) -> JsonObject | None:
+    """按请求里的 provider_name 只读取已保存的 Provider；名字为空或不存在时返回 None。"""
+
+    provider_name = str(payload.get("provider_name") or "").strip()
+    if not provider_name:
+        return None
+    saved = (_normalized_config(repo.load()).get("providers") or {}).get(provider_name)
+    return saved if isinstance(saved, dict) else None
+
+
+def _build_preview_config(payload: JsonObject, saved_provider: JsonObject | None) -> tuple[ModelConfig, ProviderSpec]:
+    """用表单值拼一份只存在于内存的临时配置，返回它和对应的协议规格。
+
+    中文说明：
+    额外请求头 / 请求体里可能带着网关的访问令牌，所以只有表单里的地址和已保存的地址
+    指向同一个服务时才复用；地址一变就不带，避免把内网令牌发给别家。
+    """
+
+    backend = str(payload.get("backend") or "").strip()
+    if not backend:
+        raise SettingsError("backend is required")
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError as exc:
+        raise SettingsError(str(exc), 404) from exc
+    api_base = str(payload.get("api_base") or "").strip()
+    if not api_base and not spec.default_api_base:
+        raise SettingsError(f"{backend} 没有默认地址，请填写 Base URL")
+    api_key = payload.get("api_key")
+    api_key_env = payload.get("api_key_env")
+    entry: JsonObject = {
+        "backend": spec.name,
+        "api_key": str(api_key).strip() if api_key else None,
+        "api_key_env": str(api_key_env).strip() if api_key_env else None,
+        "api_base": api_base or None,
+        "extra_headers": dict(payload.get("extra_headers") or {}),
+        "extra_body": dict(payload.get("extra_body") or {}),
+    }
+    if saved_provider is not None and _same_endpoint(saved_provider, api_base or spec.default_api_base):
+        # 表单上没有这两个高级字段，所以直接取已保存的；表单值若显式携带则优先。
+        entry["extra_headers"] = {**dict(saved_provider.get("extra_headers") or {}), **entry["extra_headers"]}
+        entry["extra_body"] = {**dict(saved_provider.get("extra_body") or {}), **entry["extra_body"]}
+        if not entry["api_key_env"]:
+            entry["api_key_env"] = str(saved_provider.get("api_key_env") or "").strip() or None
+    # 中文注释：ModelConfig 要求必须存在 default_agent，所以临时 agent 沿用这个名字，但它只活在内存里。
+    config = ModelConfig.from_dict(
+        {
+            "providers": {_PREVIEW_PROVIDER_NAME: entry},
+            "agents": {
+                "default_agent": {"provider": _PREVIEW_PROVIDER_NAME, "model_name": "__model_catalog__"},
+            },
+        },
+        SystemConfig(),
+    )
+    return config, spec
+
+
+def _same_endpoint(saved_provider: JsonObject, form_api_base: str) -> bool:
+    """判断表单里的地址和已保存 Provider 的地址是否指向同一个服务，末尾斜杠不参与比较。"""
+
+    saved_api_base = str(saved_provider.get("api_base") or "").strip()
+    if not saved_api_base:
+        # 已保存的 Provider 没写地址时，按它所用协议的默认地址来判断。
+        try:
+            saved_api_base = match_provider_backend(str(saved_provider.get("backend") or "").strip()).default_api_base
+        except ValueError:
+            return False
+    form_api_base = form_api_base.strip()
+    if not form_api_base or not saved_api_base:
+        return False
+    return saved_api_base.rstrip("/") == form_api_base.rstrip("/")
+
+
+def _chat_payload(config: ModelConfig) -> JsonObject:
+    """构造设置页“模型服务”表单的回填数据。
+
+    中文说明：
+    表单只关心“默认模型用的是哪个 Provider、什么协议、什么地址、什么模型”，
+    这里把这些信息收拢成一个对象，前端就不需要知道 default_agent 这个内部命名。
+    """
+
+    agent = config.agents.get("default_agent")
+    provider_name = str(agent.provider).strip() if agent is not None and agent.provider else ""
+    provider_config = config.providers.get(provider_name) if provider_name and provider_name != "auto" else None
+    backend = provider_config.backend if provider_config is not None else "openai_compat"
+    try:
+        spec = match_provider_backend(backend)
+    except ValueError:
+        spec = None
+    return {
+        "provider_name": provider_name if provider_config is not None else "",
+        "backend": backend,
+        "api_base": provider_config.api_base if provider_config is not None else None,
+        "api_key": provider_config.api_key if provider_config is not None else None,
+        "model": agent.model_name if agent is not None else None,
+        "configured": provider_config is not None and spec is not None and _provider_configured(spec, provider_config),
+        # 中文注释：默认模型之外的所有档位都不跟随设置页，直接按配置推导，不写死任何档位名。
+        "role_overrides": [name for name in config.agents if name != config.default_agent],
+    }
 
 
 def _embedding_items(config: ModelConfig) -> list[JsonObject]:

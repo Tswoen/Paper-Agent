@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.llm import ModelConfig, StreamCallbacks, SystemConfig, make_provider
+from src.services.settings import CONNECTIVITY_PROBE_MAX_TOKENS
 
 
 def _live_connectivity_test_enabled() -> bool:
@@ -82,7 +83,7 @@ class ModelConnectivityTest(unittest.TestCase):
         agent_name, snapshot = self._load_snapshot()
         response = snapshot.provider.chat_with_retry(
             [{"role": "user", "content": "请只回复 OK"}],
-            max_tokens=16,
+            max_tokens=CONNECTIVITY_PROBE_MAX_TOKENS,
         )
 
         self.assertTrue(
@@ -96,7 +97,10 @@ class ModelConnectivityTest(unittest.TestCase):
         )
         self.assertTrue(
             (response.content or "").strip(),
-            f"模型已连通，但返回内容为空 | agent={agent_name} | model={snapshot.model}",
+            (
+                f"模型已连通，但返回内容为空 | agent={agent_name} | model={snapshot.model} | "
+                f"finish_reason={response.finish_reason} | usage={response.usage}"
+            ),
         )
 
     def test_model_stream_connectivity(self):
@@ -112,7 +116,7 @@ class ModelConnectivityTest(unittest.TestCase):
         response = snapshot.provider.chat_stream_with_retry(
             [{"role": "user", "content": "请只回复 OK"}],
             StreamCallbacks(on_content_delta=deltas.append),
-            max_tokens=16,
+            max_tokens=CONNECTIVITY_PROBE_MAX_TOKENS,
         )
 
         self.assertTrue(
@@ -126,7 +130,10 @@ class ModelConnectivityTest(unittest.TestCase):
         )
         self.assertTrue(
             (response.content or "").strip(),
-            f"模型流式调用已连通，但最终聚合内容为空 | agent={agent_name} | model={snapshot.model}",
+            (
+                f"模型流式调用已连通，但最终聚合内容为空 | agent={agent_name} | model={snapshot.model} | "
+                f"finish_reason={response.finish_reason} | usage={response.usage}"
+            ),
         )
         self.assertTrue(
             "".join(deltas).strip(),

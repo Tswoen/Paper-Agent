@@ -1,6 +1,8 @@
 import type {
+  ChatSettingsPayload,
   ModelConnectivityPayload,
   ProviderModelsPayload,
+  ProviderModelsPreviewPayload,
   SettingsPayload,
 } from "../types/settings";
 
@@ -28,6 +30,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getSettings(): Promise<SettingsPayload> {
   return request<SettingsPayload>("/api/settings");
+}
+
+/** 一次性保存“模型服务”表单，后端只改表单拥有的字段。 */
+export function saveChatSettings(
+  chat: ChatSettingsPayload,
+): Promise<SettingsPayload> {
+  return request<SettingsPayload>("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify({ chat }),
+  });
+}
+
+/** 用尚未保存的连接信息拉取模型列表，不会写配置文件。 */
+export function previewProviderModels(
+  payload: ProviderModelsPreviewPayload,
+): Promise<ProviderModelsPayload> {
+  return request<ProviderModelsPayload>(
+    "/api/settings/provider-models/preview",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function saveProvider(

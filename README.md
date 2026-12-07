@@ -39,7 +39,7 @@ Paper-Agent 2.0 是相对旧版 1.x 的一次**全新重写**。它保留了旧�
 <p align="center">
   <img src="https://github.com/user-attachments/assets/e312fc8b-d84e-46f5-86df-5202d2197dfe" width="720" alt="Paper-Agent 系统设置" />
   <br>
-  <em>在浏览器中可视化配置模型 Provider 与 Agent 档位，一键测试连通性</em>
+  <em>在浏览器中一次配好模型服务，一键测试连通性</em>
 </p>
 
 ---
@@ -69,7 +69,7 @@ Paper-Agent 2.0 是相对旧版 1.x 的一次**全新重写**。它保留了旧�
 | 🔬 | **分层研究分析** | `AnalyseAgent` 先按子主题逐篇分析，再做全局综合，形成研究现状、共识、争议、空白、时间演化与展望等结构化内容 |
 | ✍️ | **证据约束下的综述写作** | `WritingOutlineAgent` 生成大纲与证据映射，`WritingAgent` 逐节写作、证据不足时检索补充、完成后审查并限次修改 |
 | 📡 | **实时会话工作台** | SSE 实时推送检索、阅读、分析、大纲与逐节写作进度，SQLite + 文件系统持久化，刷新后历史可恢复 |
-| 🎛️ | **可视化模型配置** | 在浏览器中管理 Provider 协议、API 地址、密钥与三个 Agent 档位、embedding 参数，一键测试连通性，保存即生效 |
+| 🎛️ | **可视化模型配置** | 在浏览器里用一张表单配好服务商预设、接口协议、API 地址、密钥与模型，可拉取模型列表、一键测试连通性，保存即生效 |
 
 ---
 
@@ -158,12 +158,12 @@ npm run front:install
 
 ### 2. 创建本地模型配置
 
-推荐通过 Web 工作台的「系统设置」页面修改和测试配置。也可以手动拷贝 `config/model.example.json` 为 `config/model.json`，至少确认：
+推荐通过 Web 工作台的「模型设置」页面修改和测试配置。也可以手动拷贝 `config/model.example.json` 为 `config/model.json`，至少确认：
 
 1. `providers` 中存在一个可用 Provider，并填写 `api_base`；
 2. `api_key` 或 `api_key_env` 能提供有效密钥；
 3. `agents.default_agent` 已配置；
-4. `embedding_profiles.default_embedding` 已指向可用的 embedding Provider。
+4. （可选）`embedding_profiles.default_embedding` 指向可用的 embedding Provider。不配置时阅读节点会跳过向量索引，其余流程不受影响。
 
 ### 3. 启动后端
 
@@ -191,9 +191,11 @@ npm run front:dev:network
 
 ## 🔧 模型配置
 
-系统支持多模型 Provider 配置，每个 Agent 可独立指定模型档位：
+「模型设置」页面只需要填写一份模型服务信息（接口协议、API 地址、密钥、模型），所有节点默认共用它。保存时只更新表单上的这几个字段，配置文件里的其它参数保持不变。
 
-- 配置主文件：`config/model.json`（含密钥，不入库），示例见 `config/settings.example.json`，系统参数见 `config/system.yaml`
+系统也支持按角色指定不同模型，每个 Agent 可独立指定模型档位（需要手动编辑配置文件）：
+
+- 配置主文件：`config/model.json`（含密钥，不入库），示例见 `config/model.example.json`，系统参数见 `config/system.yaml`
 
 | Agent | 默认档位 | 主要职责 |
 | --- | --- | --- |
@@ -203,7 +205,7 @@ npm run front:dev:network
 | `WritingOutlineAgent` | `default_agent` | 生成正文大纲和证据映射 |
 | `WritingAgent` | `default_agent` | 逐节写作、调用资料工具和审查修改 |
 
-没有配置 `luna_agent` / `solar_agent` 时回退到必需的 `default_agent`；`default_agent` 缺失时配置无法工作。
+没有配置 `luna_agent` / `solar_agent` 时回退到必需的 `default_agent`；`default_agent` 缺失时配置无法工作。「模型设置」页面只维护 `default_agent`，文件里若存在 `luna_agent` / `solar_agent`，页面会给出提示。
 
 ### Provider 后端
 

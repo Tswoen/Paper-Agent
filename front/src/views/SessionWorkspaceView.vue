@@ -1,23 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
-  CalendarDays,
   CheckCircle2,
+  CircleDot,
   FileDown,
-  FileSearch,
   Gauge,
   History,
   LoaderCircle,
   PackageOpen,
+  Square,
   Timer,
   Upload,
 } from "lucide-vue-next";
 
 import { ApiRequestError, cancelSessionRun, createSession, fetchSessionThread, startSessionRun, subscribeSessionRun } from "../api/sessions";
 import SessionComposer from "../components/session/SessionComposer.vue";
-import SessionTimeline from "../components/session/SessionTimeline.vue";
+import ExecutionFlowStatus from "../components/session/ExecutionFlowStatus.vue";
+import MarkdownDocument from "../components/MarkdownDocument.vue";
 import TraceDrawer from "../components/session/TraceDrawer.vue";
 import StatusPill from "../components/StatusPill.vue";
+import { buildExecutionFlow } from "../lib/execution-flow";
 import { createReadableId } from "../lib/random-id";
 import { SessionStreamAggregator } from "../lib/session-stream-aggregator";
 import { pushToast } from "../stores/notifications";
@@ -53,6 +55,35 @@ const streamSource = ref<EventSource | null>(null);
 const manualClose = ref(false);
 const timelineSnapshot = ref<SessionTimelineSnapshot | null>(null);
 const traceDrawerOpen = ref(false);
+function flattenRuntimeEvents(
+  events: SessionTimelineSnapshot["runtimeEvents"],
+): SessionTimelineSnapshot["runtimeEvents"] {
+  return events.flatMap((event) => [event, ...flattenRuntimeEvents(event.children)]);
+}
+
+const executionFlow = computed(() => buildExecutionFlow(timelineSnapshot.value));
+const resumeAvailable = computed(() => {
+  if (!["failed", "cancelled", "interrupted"].includes(currentStatus.value)) return false;
+  const roots = (timelineSnapshot.value?.runtimeEvents ?? []).filter(
+    (event) => !executionFlow.value.threadId || event.threadId === executionFlow.value.threadId,
+  );
+  return flattenRuntimeEvents(roots).some((event) => event.resumeAvailable);
+});
+const latestUserPrompt = computed(() => {
+  const messages = timelineSnapshot.value?.messages ?? [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role === "user" && message.content.trim()) return message.content.trim();
+  }
+  return "";
+});
+
+const currentStageLabel = computed(() => {
+  const active = executionFlow.value.stages.find((stage) => stage.key === executionFlow.value.activeStageKey);
+  if (active) return active.title;
+  if (currentStatus.value === "completed") return "全部完成";
+  return "等待开始";
+});
 
 const aggregator = new SessionStreamAggregator();
 
@@ -112,23 +143,28 @@ const compactUpdatedAt = computed(() => {
  * 事件数量、完成数量和 token 总数都能从已经加载的会话快照中得到。
  */
 const timelineStats = computed(() => {
-  const rootEvents = timelineSnapshot.value?.runtimeEvents ?? [];
-  const events = flattenRuntimeEvents(rootEvents);
-  // 右侧的“步骤”对应时间线最外层的节点，内部工具调用不单独算一步。
-  const completed = rootEvents.filter((event) => event.status === "completed").length;
-  // 父节点的 token 是子节点汇总值，统计时只取叶子节点，避免重复相加。
-  const tokenEvents = events.filter((event) => event.children.length === 0);
-  const inputTokens = tokenEvents.reduce((total, event) => total + event.inputTokens, 0);
-  const outputTokens = tokenEvents.reduce((total, event) => total + event.outputTokens, 0);
-  const startedAt = selectedRunStartedAt.value ?? selectedSummary.value?.run_started_at;
+  const scopedRoots = (timelineSnapshot.value?.runtimeEvents ?? []).filter(
+    (event) => !executionFlow.value.threadId || event.threadId === executionFlow.value.threadId,
+  );
+  const events = flattenRuntimeEvents(scopedRoots);
+  // 每个节点可能既有自身调用用量，也有子节点用量；两者相加才是真实总量。
+  const inputTokens = events.reduce((total, event) => total + (event.ownInputTokens ?? 0), 0);
+  const outputTokens = events.reduce((total, event) => total + (event.ownOutputTokens ?? 0), 0);
+  const rootTimes = scopedRoots
+    .map((event) => event.createdAt)
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  const startedAt = selectedRunStartedAt.value ?? selectedSummary.value?.run_started_at ?? rootTimes[0];
   const endAt = currentStatus.value === "running" ? undefined : selectedSummary.value?.updated_at;
 
   return {
-    total: rootEvents.length,
-    completed,
+    total: executionFlow.value.stages.length,
+    completed: executionFlow.value.completedCount,
     inputTokens,
     outputTokens,
     duration: formatDuration(startedAt, endAt),
+    candidateCount: executionFlow.value.candidateCount,
+    directionCount: executionFlow.value.directionCount,
   };
 });
 
@@ -145,17 +181,26 @@ const taskStatusLabel = computed(() => {
  * 右侧只展示工作流最后生成的论文，检索结果和阅读笔记等中间文件不放在这里。
  * 后端用 final_review 标记最终论文，这样会话里保存再多其他产物，页面也不会把它们混在一起。
  */
-const finalArtifacts = computed(() => {
-  const artifacts = timelineSnapshot.value?.artifacts ?? [];
-  return artifacts.filter((artifact) => artifact.artifact_type === "final_review");
-});
+const ARTIFACT_PRIORITY = [
+  "final_review",
+  "writing",
+  "writing_outline",
+  "paper_analysis_report",
+  "paper_read_manifest",
+  "paper_search_manifest",
+];
 
-/** 将树形事件展开成一维数组，只用于统计，不会改变时间线的显示结构。 */
-function flattenRuntimeEvents(
-  events: SessionTimelineSnapshot["runtimeEvents"],
-): SessionTimelineSnapshot["runtimeEvents"] {
-  return events.flatMap((event) => [event, ...flattenRuntimeEvents(event.children)]);
-}
+const visibleArtifacts = computed(() => {
+  const artifacts = [...(timelineSnapshot.value?.artifacts ?? [])];
+  const preferred = artifacts.filter((artifact) => ARTIFACT_PRIORITY.includes(artifact.artifact_type));
+  return preferred
+    .sort((left, right) => {
+      const priority = ARTIFACT_PRIORITY.indexOf(left.artifact_type) - ARTIFACT_PRIORITY.indexOf(right.artifact_type);
+      if (priority !== 0) return priority;
+      return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+    })
+    .slice(0, 3);
+});
 
 function formatDuration(start: string | null | undefined, end: string | null | undefined) {
   if (!start) return "--";
@@ -179,13 +224,11 @@ function formatArtifactSize(size: number) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 拼接产物文件的下载/预览地址，会话还没确定时返回 "#"，避免生成无效链接。 */
 function artifactUrlFor(artifactId: string) {
   if (!selectedSessionKey.value || !artifactId) return "#";
   return `/api/sessions/${encodeURIComponent(selectedSessionKey.value)}/artifacts/${encodeURIComponent(artifactId)}`;
 }
 
-/** 取当前会话最后一条非空的助手回复，它就是工作流生成的完整 Markdown 论文。 */
 const finalResultMarkdown = computed(() => {
   const messages = timelineSnapshot.value?.messages ?? [];
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -523,25 +566,30 @@ function handleError(error: unknown, title: string) {
     :data-timeline-visible="shouldShowTimeline"
     :data-welcome-visible="shouldShowWelcomeComposer"
   >
-    <header v-if="!shouldShowWelcomeComposer" class="hero-card session-hero-card session-compact-header">
-      <div class="session-hero-icon" aria-hidden="true">
-        <FileSearch :size="24" />
-      </div>
-      <div class="hero-copy session-compact-copy">
-        <span class="eyebrow">Workflow Session</span>
+    <header v-if="!shouldShowWelcomeComposer" class="session-topbar">
+      <div class="session-topbar-copy">
+        <span class="eyebrow">Research Session</span>
         <h1>{{ selectedTitle }}</h1>
-        <p>
-          {{ isBlankWorkspace ? "从一个研究主题开始，系统会在执行后自动展开 Live Timeline。" : "历史在左侧管理，这里专注展示当前主题的输入和执行过程。" }}
-        </p>
+        <p>{{ isRunning ? statusText : taskStatusLabel }} · {{ compactUpdatedAt }}</p>
       </div>
-
-      <div class="session-compact-meta">
+      <div class="session-topbar-actions">
         <button class="button compact session-trace-button" type="button" @click="traceDrawerOpen = true">
           <History :size="14" />
           轨迹
         </button>
         <StatusPill :tone="statusTone(currentStatus)" :label="taskStatusLabel" />
-        <span class="session-compact-date"><CalendarDays :size="14" />{{ compactUpdatedAt }}</span>
+        <button
+          v-if="activeRunId"
+          class="icon-button session-stop-button"
+          type="button"
+          :disabled="cancelling"
+          :aria-label="cancelling ? '正在停止' : '停止当前任务'"
+          :title="cancelling ? '正在停止' : '停止当前任务'"
+          @click="cancelActiveRun"
+        >
+          <LoaderCircle v-if="cancelling" class="spinning" :size="15" />
+          <Square v-else :size="14" />
+        </button>
       </div>
     </header>
 
@@ -552,10 +600,10 @@ function handleError(error: unknown, title: string) {
             v-if="shouldShowWelcomeComposer"
             v-model="draft"
             variant="welcome"
-            heading="今天想探索什么研究方向？"
-            helper-text="输入论文主题、研究问题或调研任务，系统会自动创建会话并展开执行时间线。"
-            placeholder="例如：多智能体论文写作系统的研究现状与关键挑战"
-            :rows="3"
+            heading="今天想研究什么？"
+            helper-text="提出一个研究问题，剩下的交给 Paper Agent。"
+            placeholder="输入研究主题或问题……"
+            :rows="2"
             :running="isRunning"
             :sending="sending || props.creatingSession"
             :cancellable="Boolean(activeRunId)"
@@ -566,17 +614,22 @@ function handleError(error: unknown, title: string) {
             @cancel="cancelActiveRun"
           />
 
-          <SessionTimeline
-            v-else-if="shouldShowTimeline"
-            :title="selectedTitle"
-            :snapshot="timelineSnapshot"
-            :loading="threadLoading"
-            @resume="resumeLatestCheckpoint"
-          />
+          <template v-else-if="shouldShowTimeline">
+            <div v-if="latestUserPrompt" class="session-user-prompt">{{ latestUserPrompt }}</div>
+            <ExecutionFlowStatus
+              :stages="executionFlow.stages"
+              :active-stage-key="executionFlow.activeStageKey"
+              :loading="threadLoading"
+              :resume-available="resumeAvailable"
+              @resume="resumeLatestCheckpoint"
+            />
+          </template>
 
           <section v-if="finalResultMarkdown" class="session-final-result">
-            <div class="session-final-result-head"><h3>最终结果</h3></div>
-            <pre class="session-final-result-body">{{ finalResultMarkdown }}</pre>
+            <div class="session-final-result-head">
+              <div><span class="eyebrow">Research Result</span><h3>最终综述</h3></div>
+            </div>
+            <MarkdownDocument class="session-final-result-body" :content="finalResultMarkdown" />
           </section>
 
           <div v-else-if="threadLoading" class="session-empty session-workbench-loading">
@@ -588,6 +641,7 @@ function handleError(error: unknown, title: string) {
         <SessionComposer
           v-if="!shouldShowWelcomeComposer"
           v-model="draft"
+          placeholder="补充要求，或等待当前任务完成……"
           :running="isRunning"
           :sending="sending || props.creatingSession"
           :cancellable="Boolean(activeRunId)"
@@ -601,50 +655,52 @@ function handleError(error: unknown, title: string) {
 
       <aside v-if="shouldShowTimeline" class="session-insights" aria-label="任务概览">
         <section class="insight-card insight-status-card">
-          <div class="insight-card-heading"><h2>任务状态</h2><Gauge :size="16" /></div>
+          <div class="insight-card-heading"><h2>当前任务</h2><Gauge :size="15" /></div>
           <div class="insight-status-value">
-            <span class="insight-status-icon"><CheckCircle2 :size="24" /></span>
-            <strong>{{ taskStatusLabel }}</strong>
+            <span class="insight-status-icon" :data-status="currentStatus">
+              <LoaderCircle v-if="isRunning" class="spinning" :size="22" />
+              <CheckCircle2 v-else-if="currentStatus === 'completed'" :size="22" />
+              <CircleDot v-else :size="22" />
+            </span>
+            <div><strong>{{ currentStageLabel }}</strong><span>{{ taskStatusLabel }}</span></div>
           </div>
-          <p>{{ currentStatus === "completed" ? "任务已成功完成所有步骤" : currentStatus === "cancelled" ? "已保留停止前的处理进度" : "任务正在按照流程执行" }}</p>
         </section>
 
         <section class="insight-card">
-          <div class="insight-card-heading"><h2>用时统计</h2><Timer :size="16" /></div>
+          <div class="insight-card-heading"><h2>本次运行</h2><Timer :size="15" /></div>
           <div class="insight-metric-grid">
-            <div><strong>{{ timelineStats.duration }}</strong><span>总耗时</span></div>
-            <div><strong>{{ timelineStats.completed }}</strong><span>完成步骤</span></div>
-            <div><strong>{{ timelineStats.total ? Math.round((timelineStats.completed / timelineStats.total) * 100) : 0 }}%</strong><span>完成度</span></div>
-            <div><strong>{{ timelineStats.total }}</strong><span>执行步骤</span></div>
+            <div><strong>{{ timelineStats.duration }}</strong><span>已运行</span></div>
+            <div><strong>{{ timelineStats.completed }} / {{ timelineStats.total }}</strong><span>完成阶段</span></div>
+            <div><strong>{{ timelineStats.candidateCount ?? '—' }}</strong><span>候选论文</span></div>
+            <div><strong>{{ timelineStats.directionCount ?? '—' }}</strong><span>研究方向</span></div>
           </div>
         </section>
 
         <section class="insight-card">
-          <div class="insight-card-heading"><h2>资源使用</h2><Upload :size="16" /></div>
-          <div class="insight-token-total">{{ formatNumber(timelineStats.inputTokens + timelineStats.outputTokens) }} <span>Token 使用量</span></div>
-          <div class="insight-progress"><span :style="{ width: `${Math.min(100, timelineStats.total ? 45 + timelineStats.completed / timelineStats.total * 55 : 0)}%` }"></span></div>
+          <div class="insight-card-heading"><h2>Token 使用量</h2><Upload :size="15" /></div>
+          <div class="insight-token-total">{{ formatNumber(timelineStats.inputTokens + timelineStats.outputTokens) }}</div>
           <div class="insight-token-breakdown">
-            <div><span>输入 Token</span><strong>{{ formatNumber(timelineStats.inputTokens) }}</strong></div>
-            <div><span>输出 Token</span><strong>{{ formatNumber(timelineStats.outputTokens) }}</strong></div>
+            <div><span>输入</span><strong>{{ formatNumber(timelineStats.inputTokens) }}</strong></div>
+            <div><span>输出</span><strong>{{ formatNumber(timelineStats.outputTokens) }}</strong></div>
           </div>
         </section>
 
         <section class="insight-card insight-output-card">
-          <div class="insight-card-heading"><h2>输出结果</h2><PackageOpen :size="16" /></div>
-          <template v-if="finalArtifacts.length">
+          <div class="insight-card-heading"><h2>阶段产物</h2><PackageOpen :size="15" /></div>
+          <template v-if="visibleArtifacts.length">
             <a
-              v-for="artifact in finalArtifacts"
+              v-for="artifact in visibleArtifacts"
               :key="artifact.id"
               :href="artifactUrlFor(artifact.id)"
               target="_blank"
               rel="noreferrer"
               class="insight-artifact"
             >
-              <span class="insight-artifact-icon"><FileDown :size="16" /></span>
+              <span class="insight-artifact-icon"><FileDown :size="15" /></span>
               <span><strong>{{ artifact.name }}</strong><small>{{ formatArtifactSize(artifact.size) }} · 点击打开</small></span>
             </a>
           </template>
-          <div v-else class="insight-no-output"><PackageOpen :size="18" /><span>任务完成后会显示最终论文</span></div>
+          <div v-else class="insight-no-output"><PackageOpen :size="17" /><span>运行过程中产生的文件会显示在这里</span></div>
         </section>
       </aside>
     </section>

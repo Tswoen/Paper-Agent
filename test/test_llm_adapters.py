@@ -1,6 +1,7 @@
 import unittest
 
 from src.llm import ModelConfig, StreamCallbacks, make_provider
+from src.llm.registry import PROVIDERS
 
 
 class _Create:
@@ -83,6 +84,32 @@ class LLMAdaptersTest(unittest.IsolatedAsyncioTestCase):
         snapshot = make_provider(config, client=FakeAnthropicClient({"content": []}))
 
         self.assertEqual(snapshot.provider.api_base, "https://proxy.example/v1")
+
+    async def test_anthropic_default_base_matches_sdk_route(self):
+        """不填写 api_base 时，anthropic 后端应落到域名根，SDK 自己再拼接 /v1/messages。
+
+        中文说明：
+        适配器把 api_base 直接作为 SDK 的 base_url，而 SDK 固定在后面拼 /v1/messages；
+        注册表默认值如果带上了路径，请求就会变成 /v1/messages/v1/messages。
+        这里只构造客户端、不发起任何网络请求。
+        """
+
+        config = ModelConfig.from_dict(
+            {
+                "providers": {"anthropic": {"api_key": "k"}},
+                "agents": {"default_agent": {"model_name": "claude-test", "provider": "anthropic"}},
+            }
+        )
+
+        snapshot = make_provider(config)
+        try:
+            self.assertEqual(snapshot.provider.api_base, PROVIDERS["anthropic"].default_api_base)
+            # 与 SDK _build_url 的拼接规则一致：base_url 的路径 + 去掉首斜杠的接口路径。
+            base = snapshot.provider.client.base_url
+            request_url = base.copy_with(raw_path=base.raw_path + b"v1/messages")
+            self.assertEqual(str(request_url), "https://api.anthropic.com/v1/messages")
+        finally:
+            await snapshot.aclose()
 
     def test_stream_callback_contract_is_stable(self):
         seen = []

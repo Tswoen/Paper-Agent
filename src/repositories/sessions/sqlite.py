@@ -14,11 +14,10 @@ from posixpath import normpath
 from typing import Any
 
 from src.models.sessions import SessionRecord, utc_now
-from src.services.sessions import SessionError
 from src.utils import get_logger
 from src.utils.readable_id import create_readable_id
 
-from .base import JsonObject, SessionRepository
+from .base import JsonObject, SessionError, SessionRepository
 
 
 logger = get_logger(__name__)

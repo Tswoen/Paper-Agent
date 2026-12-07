@@ -10,12 +10,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "dompurify": "^3.5.0",
     "lucide-vue-next": "^0.525.0",
+    "markdown-it": "^15.0.3",
     "papers-agents": "file:..",
     "vue": "^3.5.18",
     "vue-router": "^4.5.1"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
     "@vitejs/plugin-vue": "^5.2.4",
     "typescript": "^5.8.3",
     "vite": "^5.4.19",
