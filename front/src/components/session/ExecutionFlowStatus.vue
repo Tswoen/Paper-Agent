@@ -167,7 +167,7 @@ function statusLabel(status: ExecutionStageStatus) {
   place-items: center;
   border: 1px solid var(--border-strong);
   border-radius: 50%;
-  background: #fbfcfa;
+  background: #fbfaf8;
   color: var(--text-faint);
 }
 .execution-stage[data-status="completed"] .execution-stage-marker {
@@ -188,8 +188,8 @@ function statusLabel(status: ExecutionStageStatus) {
   color: var(--danger);
 }
 .execution-stage[data-status="cancelled"] .execution-stage-marker {
-  border-color: #d8ddd8;
-  background: #f3f5f2;
+  border-color: #d8d6d2;
+  background: #f3f2f0;
   color: var(--text-faint);
 }
 .execution-stage-copy {

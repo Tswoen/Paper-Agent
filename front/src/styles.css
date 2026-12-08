@@ -3162,18 +3162,18 @@ body {
 
 /* ===== Quiet research workspace theme ===== */
 :root {
-  --bg: #f2f5f1;
-  --bg-strong: #e9eee8;
+  --bg: #f5f4f2;
+  --bg-strong: #eceae7;
   --surface: rgba(255, 255, 255, 0.9);
   --surface-strong: #ffffff;
-  --surface-muted: #f7f9f6;
-  --border: #e1e7e1;
-  --border-strong: #d5ddd6;
-  --text: #202622;
-  --text-soft: #59645c;
+  --surface-muted: #f7f6f4;
+  --border: #e4e2df;
+  --border-strong: #d8d6d2;
+  --text: #1f1e1c;
+  --text-soft: #5a5753;
   /* 中文说明：三级文字色都按 WCAG AA（正文 4.5:1）校准过。
-     faint 原为 #89938c，在 #f2f5f1 上只有 2.89:1，页面上 38 处辅助文字全部不达标。 */
-  --text-faint: #5f6a62;
+     faint 原为 #89938c，在旧底色 #f2f5f1 上只有 2.89:1，页面上 38 处辅助文字全部不达标。 */
+  --text-faint: #6b6864;
   --accent: #136e67;
   --accent-soft: #e8f2ef;
   --success: #337a45;
@@ -3215,7 +3215,7 @@ body {
 
 body {
   min-width: 320px;
-  background: #f2f5f1;
+  background: #f5f4f2;
   color: var(--text);
   font-family: var(--font-sans);
 }
@@ -3228,7 +3228,7 @@ body {
 .app-shell[data-collapsed="true"] {
   grid-template-columns: 248px minmax(0, 1fr);
   min-height: 100vh;
-  background: #f2f5f1;
+  background: #f5f4f2;
 }
 
 .app-shell[data-collapsed="true"] {
@@ -3284,7 +3284,7 @@ body {
   place-items: center;
   flex: 0 0 auto;
   border-radius: 9px;
-  background: #252c28;
+  background: #252422;
   color: #fff;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -3309,7 +3309,7 @@ body {
   color: var(--text-faint);
 }
 .sidebar-collapse-button:hover {
-  background: #f2f5f1;
+  background: #f5f4f2;
   color: var(--text-soft);
 }
 .sidebar-collapse-button .rotated {
@@ -3401,7 +3401,7 @@ body {
   background: transparent;
 }
 .sidebar-session-item:hover {
-  background: #f2f5f1;
+  background: #f5f4f2;
 }
 .sidebar-session-item.active {
   border: 0;
@@ -3445,7 +3445,7 @@ body {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #bdc6bf;
+  background: #c6c4c0;
 }
 .sidebar-session-item[data-status="running"] .sidebar-session-status-dot,
 .sidebar-session-item[data-status="cancel_requested"] .sidebar-session-status-dot {
@@ -3523,7 +3523,7 @@ body {
   font-size: var(--text-xs);
 }
 .sidebar-settings-link:hover {
-  background: #f2f5f1;
+  background: #f5f4f2;
   color: var(--accent);
 }
 .sidebar-settings-link.active {
@@ -3567,8 +3567,8 @@ body {
 }
 .button:hover:not(:disabled),
 .icon-button:hover:not(:disabled) {
-  border-color: #c3d3c8;
-  background: #f8faf7;
+  border-color: #d3d1cd;
+  background: #f8f7f5;
   color: var(--accent);
 }
 .button.primary {
@@ -3589,7 +3589,7 @@ body {
 .status-pill {
   white-space: nowrap;
   border-radius: 999px;
-  background: #eef2ed;
+  background: #eeece9;
   color: var(--text-soft);
   font-size: var(--text-xs);
 }
@@ -3876,7 +3876,7 @@ body {
 }
 .insight-artifact:hover {
   border-color: #a7c9c0;
-  background: #f4f8f6;
+  background: #f5f4f2;
 }
 .insight-artifact-icon {
   width: 25px;
@@ -3996,7 +3996,7 @@ body {
 .session-delete-dialog {
   border-color: var(--border);
   border-radius: 12px;
-  background: #fbfcfa;
+  background: #fbfaf8;
   box-shadow: 0 18px 50px rgba(29, 43, 34, 0.16);
 }
 .session-delete-dialog h2 {
@@ -4161,7 +4161,7 @@ body {
     gap: 10px;
     padding: 8px 10px;
     border-bottom: 1px solid var(--border);
-    background: #f7f9f6;
+    background: #f7f6f4;
   }
   .mobile-appbar-brand {
     display: inline-flex;
@@ -4177,7 +4177,7 @@ body {
     display: grid;
     place-items: center;
     border-radius: 8px;
-    background: #252c28;
+    background: #252422;
     color: #fff;
     font-family: var(--font-mono);
     font-size: var(--text-xs);

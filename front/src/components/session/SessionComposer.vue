@@ -250,8 +250,8 @@ function activatePrimaryAction() {
   transform: translateY(-1px);
 }
 .session-composer-send:disabled {
-  background: #dfe6e0;
-  color: #95a099;
+  background: #e2e0dc;
+  color: #9a9894;
 }
 .session-welcome-note {
   margin: 11px 0 0;
