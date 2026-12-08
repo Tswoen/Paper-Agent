@@ -135,7 +135,7 @@ function activatePrimaryAction() {
   justify-self: center;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 8px 30px rgba(33, 48, 39, 0.05);
+  box-shadow: var(--shadow-md);
 }
 .session-composer-card[data-variant="default"] {
   display: grid;

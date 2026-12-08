@@ -101,6 +101,7 @@ function statusLabel(status: ExecutionStageStatus) {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.86);
+  box-shadow: var(--shadow-sm);
 }
 .execution-flow-head {
   display: flex;
@@ -178,6 +179,8 @@ function statusLabel(status: ExecutionStageStatus) {
   border-color: #a7c9c0;
   background: var(--accent-soft);
   color: var(--accent);
+  /* 中文说明：当前阶段加一圈外环，让视线在长列表里能直接落到正在执行的节点。 */
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .execution-stage[data-status="failed"] .execution-stage-marker {
   border-color: #e2c2bd;

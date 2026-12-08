@@ -3176,7 +3176,7 @@ body {
   --text-faint: #5f6a62;
   --accent: #136e67;
   --accent-soft: #e8f2ef;
-  --success: #3d7357;
+  --success: #337a45;
   --success-soft: #edf5f0;
   --warning: #7a5c22;
   --warning-soft: #f8f2e7;
@@ -3184,6 +3184,9 @@ body {
   --danger-soft: #fbefed;
   --shadow-lg: 0 18px 54px rgba(29, 43, 34, 0.08);
   --shadow-md: 0 8px 28px rgba(29, 43, 34, 0.05);
+  /* 中文说明：容器层阴影。此前所有卡片 box-shadow 都是 none，仅靠 1px 边框区分，
+     内容与背景贴在同一平面。--shadow-sm 用于卡片，--shadow-md 用于浮层。 */
+  --shadow-sm: 0 1px 2px rgba(29, 43, 34, 0.05), 0 4px 12px rgba(29, 43, 34, 0.035);
   --radius-xl: 16px;
   --radius-lg: 14px;
   --radius-md: 11px;
@@ -3249,7 +3252,9 @@ body {
   border: 0;
   border-right: 1px solid var(--border);
   border-radius: 0;
-  background: #f7f9f6;
+  /* 中文说明：侧栏用 --bg-strong 做下沉面板。此前 #f7f9f6 与页面底色 #f2f5f1 只差
+     5 个色阶，分栏几乎没有体量感；下沉后与主区底色、内容卡片形成三级明度。 */
+  background: var(--bg-strong);
   box-shadow: none;
   backdrop-filter: none;
 }
@@ -3304,7 +3309,7 @@ body {
   color: var(--text-faint);
 }
 .sidebar-collapse-button:hover {
-  background: #edf1ed;
+  background: #f2f5f1;
   color: var(--text-soft);
 }
 .sidebar-collapse-button .rotated {
@@ -3317,18 +3322,26 @@ body {
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border: 1px solid var(--border-strong);
+  /* 中文说明：全应用最高频动作改为强调色填充。此前是白底描边，与输入框同构，
+     看不出是主操作；强调色此前全页只出现 3 处、约占屏 0.3%，视线没有落点。 */
+  border: 1px solid var(--accent);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.74);
-  color: var(--text);
+  background: var(--accent);
+  color: #fff;
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
   text-align: left;
 }
 .sidebar-new-research:hover:not(:disabled) {
-  border-color: #b9cec4;
-  background: #fff;
-  color: var(--accent);
+  border-color: #0e5650;
+  background: #0e5650;
+  color: #fff;
+}
+.sidebar-new-research:disabled {
+  border-color: #7fa9a3;
+  background: #7fa9a3;
+  color: #fff;
+  cursor: not-allowed;
 }
 .sidebar[data-collapsed="true"] .sidebar-new-research {
   justify-content: center;
@@ -3388,12 +3401,13 @@ body {
   background: transparent;
 }
 .sidebar-session-item:hover {
-  background: #eef2ed;
+  background: #f2f5f1;
 }
 .sidebar-session-item.active {
   border: 0;
-  background: #e9efea;
-  box-shadow: none;
+  /* 中文说明：侧栏下沉后，选中项改为抬起的白底加轻阴影，与侧栏底色拉开一个层级。 */
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
 }
 .sidebar-session-accent {
   position: absolute;
@@ -3488,8 +3502,9 @@ body {
   color: var(--text-faint);
 }
 .sidebar-session-mini.active {
-  background: #e9efea;
+  background: #ffffff;
   color: var(--accent);
+  box-shadow: var(--shadow-sm);
 }
 .sidebar-bottom {
   display: grid;
@@ -3507,10 +3522,14 @@ body {
   color: var(--text-soft);
   font-size: var(--text-xs);
 }
-.sidebar-settings-link:hover,
-.sidebar-settings-link.active {
-  background: #e9efea;
+.sidebar-settings-link:hover {
+  background: #f2f5f1;
   color: var(--accent);
+}
+.sidebar-settings-link.active {
+  background: #ffffff;
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
 }
 .sidebar[data-collapsed="true"] .sidebar-settings-link {
   justify-content: center;
@@ -3622,6 +3641,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.74);
+  box-shadow: var(--shadow-sm);
 }
 .session-topbar-copy {
   min-width: 0;
@@ -3700,6 +3720,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.86);
+  box-shadow: var(--shadow-sm);
   color: var(--text-soft);
   font-size: var(--text-xs);
   line-height: 1.75;
@@ -3717,7 +3738,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.9);
-  box-shadow: none;
+  box-shadow: var(--shadow-sm);
 }
 .session-final-result-head {
   padding: 18px 20px 12px;
@@ -3746,27 +3767,23 @@ body {
 
 .session-insights {
   min-height: 0;
-  display: block;
+  display: grid;
   align-content: start;
-  padding: 15px 0 0 14px;
-  border-left: 1px solid var(--border);
+  gap: 10px;
+  /* 中文说明：统计栏此前靠左侧一条分隔线分区，卡片本身无背景无边框，
+     与中间栏的卡片语言不一致，看起来像未完成稿。改为卡片后去掉这条线。 */
+  padding: 0 0 0 14px;
+  border-left: 0;
   overflow-y: auto;
 }
 .insight-card {
   display: grid;
   gap: 12px;
-  padding: 14px 2px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.insight-card:first-child {
-  padding-top: 0;
-}
-.insight-card:last-child {
-  border-bottom: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 .insight-card-heading {
   color: var(--text-faint);
@@ -3858,8 +3875,8 @@ body {
   border-radius: 8px;
 }
 .insight-artifact:hover {
-  border-color: var(--border);
-  background: rgba(255, 255, 255, 0.65);
+  border-color: #a7c9c0;
+  background: #f4f8f6;
 }
 .insight-artifact-icon {
   width: 25px;
@@ -3867,8 +3884,9 @@ body {
   display: grid;
   place-items: center;
   border-radius: 7px;
-  background: #edf2ee;
-  color: var(--text-soft);
+  /* 中文说明：产物下载是这一栏唯一的可操作入口，图标改用强调色以便识别。 */
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .insight-artifact strong {
   display: block;
@@ -4208,4 +4226,27 @@ body {
     min-height: 0;
     padding: 7px;
   }
+}
+
+/* 中文说明：统一细滚动条。此前全项目没有任何滚动条样式，侧栏、内容区、统计栏
+   都露出浏览器默认的粗黑滚动条，和 1px 细边框的界面语言冲突，是最明显的未打磨痕迹。
+   标准属性与 webkit 伪元素同时声明：Chrome 121+ 与 Firefox 走标准属性，
+   更早的 Chrome 走伪元素，两条路径都能得到细滚动条。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(32, 38, 34, 0.2) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(32, 38, 34, 0.2);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(32, 38, 34, 0.34);
 }
