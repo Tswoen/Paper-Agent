@@ -2011,7 +2011,9 @@ body {
   height: 24px;
   border: 0;
   background: transparent;
-  color: #9aa5b7;
+  /* 中文说明：原为 #9aa5b7（旧蓝紫主题遗留）。此选择器特异性 (0,2,0) 高于第三层
+     的 .sidebar-collapse-button (0,1,0)，第三层改不动它，所以在暖纸底上一直是蓝灰。 */
+  color: var(--text-faint);
 }
 
 .sidebar[data-collapsed="true"] .sidebar-head > .icon-button {
@@ -2400,10 +2402,13 @@ body {
 .session-workspace-shell[data-timeline-visible="true"] .session-composer-card {
   width: 100%;
   padding: 8px;
-  border: 1px solid #e3e8f2;
+  /* 中文说明：原为 #e3e8f2 与 rgba(46,66,111,.07)，均为旧蓝紫主题遗留。
+     第二个选择器特异性 (0,3,0) 高于组件 scoped 样式 (0,2,0)，所以组件里写的
+     var(--border) / var(--shadow-md) 一直没生效，输入框边框和阴影仍是蓝调。 */
+  border: 1px solid var(--border);
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 10px 28px rgba(46, 66, 111, 0.07);
+  box-shadow: var(--shadow-md);
 }
 
 .session-composer-textarea {
