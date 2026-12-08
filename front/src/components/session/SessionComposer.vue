@@ -165,8 +165,8 @@ function activatePrimaryAction() {
   gap: 8px;
   margin: 0 0 18px;
   color: var(--accent);
-  font-size: 0.66rem;
-  font-weight: 700;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.13em;
   text-transform: uppercase;
 }
@@ -180,14 +180,14 @@ function activatePrimaryAction() {
 .session-welcome-heading h2 {
   margin: 0;
   color: var(--text);
-  font-size: clamp(1.8rem, 2.5vw, 2.25rem);
-  font-weight: 650;
+  font-size: clamp(var(--text-display-sm), 2.5vw, var(--text-display-lg));
+  font-weight: var(--weight-bold);
   letter-spacing: -0.035em;
 }
 .session-welcome-heading > p:last-child {
   margin: 11px 0 0;
   color: var(--text-soft);
-  font-size: 0.83rem;
+  font-size: var(--text-sm);
 }
 .session-welcome-prompt-card {
   width: 100%;
@@ -211,7 +211,7 @@ function activatePrimaryAction() {
   outline: 0;
   background: transparent;
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.7;
 }
 .session-composer-card[data-variant="default"] .session-composer-textarea {
@@ -230,7 +230,7 @@ function activatePrimaryAction() {
 }
 .session-composer-footer > span {
   color: var(--text-faint);
-  font-size: 0.61rem;
+  font-size: var(--text-xs);
 }
 .session-composer-send {
   width: 36px;
@@ -256,7 +256,7 @@ function activatePrimaryAction() {
 .session-welcome-note {
   margin: 11px 0 0;
   color: var(--text-faint);
-  font-size: 0.59rem;
+  font-size: var(--text-xs);
   text-align: center;
 }
 @media (max-width: 720px) {
@@ -264,7 +264,7 @@ function activatePrimaryAction() {
     margin-bottom: 92px;
   }
   .session-welcome-heading h2 {
-    font-size: 1.75rem;
+    font-size: var(--text-xl);
   }
   .session-composer-footer > span {
     display: none;

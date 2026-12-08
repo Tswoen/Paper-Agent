@@ -115,20 +115,20 @@ function statusLabel(status: ExecutionStageStatus) {
 }
 .execution-flow-head h2 {
   margin-top: 3px;
-  font-size: 1rem;
-  font-weight: 680;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
 }
 .execution-flow-head p {
   margin-top: 6px;
   color: var(--text-faint);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 .execution-flow-position {
   flex: 0 0 auto;
   padding-top: 3px;
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 .execution-flow-empty {
   min-height: 180px;
@@ -199,12 +199,12 @@ function statusLabel(status: ExecutionStageStatus) {
   gap: 9px;
 }
 .execution-stage-title-line strong {
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
 }
 .execution-stage-state {
   color: var(--text-faint);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 .execution-stage[data-status="running"] .execution-stage-state {
   color: var(--accent);
@@ -215,14 +215,14 @@ function statusLabel(status: ExecutionStageStatus) {
 .execution-stage-copy p {
   margin: 5px 0 0;
   color: var(--text-soft);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   line-height: 1.65;
 }
 .execution-stage-time {
   padding-top: 5px;
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 .execution-flow-resume {
   align-self: flex-start;

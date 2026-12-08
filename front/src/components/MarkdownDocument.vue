@@ -18,7 +18,7 @@ const rendered = computed(() => renderMarkdown(props.content));
 <style scoped>
 .markdown-document {
   color: var(--text-soft);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.9;
   overflow-wrap: anywhere;
 }
@@ -34,27 +34,27 @@ const rendered = computed(() => renderMarkdown(props.content));
 }
 .markdown-document :deep(h1) {
   margin: 0 0 1.2em;
-  font-size: 1.5rem;
-  font-weight: 680;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
 }
 .markdown-document :deep(h2) {
   margin: 2em 0 0.8em;
   padding-bottom: 0.45em;
   border-bottom: 1px solid var(--border);
-  font-size: 1.18rem;
-  font-weight: 660;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
 }
 .markdown-document :deep(h3) {
   margin: 1.7em 0 0.65em;
-  font-size: 1.02rem;
-  font-weight: 640;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
 }
 .markdown-document :deep(h4),
 .markdown-document :deep(h5),
 .markdown-document :deep(h6) {
   margin: 1.4em 0 0.55em;
-  font-size: 0.92rem;
-  font-weight: 620;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
 }
 .markdown-document :deep(p) {
   margin: 0.75em 0;
@@ -69,7 +69,7 @@ const rendered = computed(() => renderMarkdown(props.content));
 }
 .markdown-document :deep(strong) {
   color: var(--text);
-  font-weight: 650;
+  font-weight: var(--weight-bold);
 }
 .markdown-document :deep(em) {
   color: var(--text);
@@ -113,7 +113,7 @@ const rendered = computed(() => renderMarkdown(props.content));
   padding: 0;
   background: transparent;
   color: #344239;
-  font-size: 0.76rem;
+  font-size: var(--text-xs);
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -125,7 +125,7 @@ const rendered = computed(() => renderMarkdown(props.content));
   margin: 1em 0;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 .markdown-document :deep(th),
 .markdown-document :deep(td) {
@@ -138,7 +138,7 @@ const rendered = computed(() => renderMarkdown(props.content));
 .markdown-document :deep(th) {
   background: #f2f6f2;
   color: var(--text);
-  font-weight: 620;
+  font-weight: var(--weight-bold);
 }
 .markdown-document :deep(hr) {
   margin: 1.8em 0;
@@ -154,6 +154,6 @@ const rendered = computed(() => renderMarkdown(props.content));
   margin: 0;
   padding: 20px;
   color: var(--text-faint);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 </style>

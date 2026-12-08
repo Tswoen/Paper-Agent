@@ -551,20 +551,20 @@ function formatRawEvent(value: unknown) {
 
 .trace-drawer-header h2 {
   margin-top: 3px;
-  font-size: 1.35rem;
+  font-size: var(--text-lg);
 }
 
 .trace-drawer-header p {
   margin-top: 6px;
   color: var(--text-soft);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .trace-drawer-eyebrow {
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 0.65rem;
-  font-weight: 600;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -597,7 +597,7 @@ function formatRawEvent(value: unknown) {
   gap: 5px;
   max-width: 520px;
   color: var(--text-soft);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .trace-turn-picker select {
@@ -609,7 +609,7 @@ function formatRawEvent(value: unknown) {
   background: var(--surface-strong);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 
 .trace-download-button {
@@ -639,12 +639,12 @@ function formatRawEvent(value: unknown) {
 
 .trace-summary span {
   color: var(--text-faint);
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
 }
 
 .trace-summary strong {
   overflow: hidden;
-  font-size: 0.76rem;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -682,12 +682,12 @@ function formatRawEvent(value: unknown) {
 
 .trace-panel-heading h3 {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--text-base);
 }
 
 .trace-panel-heading span {
   color: var(--text-faint);
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
 }
 
 .trace-detail-tabs {
@@ -710,7 +710,7 @@ function formatRawEvent(value: unknown) {
   border-radius: 8px;
   background: transparent;
   color: var(--text-soft);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .trace-detail-tabs button[data-active="true"] {
@@ -741,7 +741,7 @@ function formatRawEvent(value: unknown) {
   cursor: pointer;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .trace-raw-event time {
@@ -757,7 +757,7 @@ function formatRawEvent(value: unknown) {
   border-top: 1px solid var(--border);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -773,7 +773,7 @@ function formatRawEvent(value: unknown) {
 .trace-ledger-body h4 {
   margin: 4px 0 0;
   color: var(--text-soft);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .trace-ledger-body pre {
@@ -786,7 +786,7 @@ function formatRawEvent(value: unknown) {
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -798,7 +798,7 @@ function formatRawEvent(value: unknown) {
   gap: 10px;
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: var(--text-xs);
 }
 
 .trace-ledger-retry {
@@ -811,7 +811,7 @@ function formatRawEvent(value: unknown) {
   background: var(--danger-soft);
   color: var(--danger);
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: var(--text-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -829,7 +829,7 @@ function formatRawEvent(value: unknown) {
   margin-bottom: 3px;
   color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 
 .trace-artifact-item {
@@ -857,14 +857,14 @@ function formatRawEvent(value: unknown) {
 .trace-artifact-item strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .trace-artifact-item small {
   color: var(--text-faint);
-  font-size: 0.63rem;
+  font-size: var(--text-xs);
 }
 
 .trace-panel-empty,
@@ -879,7 +879,7 @@ function formatRawEvent(value: unknown) {
 .trace-panel-empty {
   min-height: 140px;
   padding: 24px;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 
 .trace-drawer-empty {
@@ -887,7 +887,7 @@ function formatRawEvent(value: unknown) {
   flex-direction: column;
   gap: 10px;
   padding: 40px;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .trace-drawer-empty strong {
@@ -904,7 +904,7 @@ function formatRawEvent(value: unknown) {
   padding: 9px 12px;
   border-radius: 9px;
   background: var(--danger-soft);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 
 .trace-drawer-footer {
@@ -913,7 +913,7 @@ function formatRawEvent(value: unknown) {
   gap: 7px;
   padding: 10px 26px 14px;
   color: var(--text-faint);
-  font-size: 0.64rem;
+  font-size: var(--text-xs);
 }
 
 @media (max-width: 900px) {
