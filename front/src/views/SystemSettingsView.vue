@@ -293,7 +293,7 @@ function onPresetChange(event: Event) {
 }
 
 .settings-view .hero-copy h1 {
-  font-size: 1.6rem;
+  font-size: var(--text-xl);
   line-height: 1.25;
   letter-spacing: 0;
 }
@@ -332,12 +332,12 @@ function onPresetChange(event: Event) {
 
 .card-title h2 {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: var(--text-md);
 }
 
 .card-title p {
   margin: 4px 0 0;
-  font-size: 0.88rem;
+  font-size: var(--text-base);
   color: var(--text-soft);
 }
 
@@ -352,7 +352,7 @@ function onPresetChange(event: Event) {
 
 .row-label {
   padding-top: 14px;
-  font-size: 0.92rem;
+  font-size: var(--text-base);
   color: var(--text-soft);
 }
 
@@ -365,14 +365,14 @@ function onPresetChange(event: Event) {
 
 .row-hint {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-faint);
 }
 
 /* 模型列表的拉取结果常驻显示在这里，不依赖会自动消失的提示。 */
 .catalog-note {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-faint);
 }
 
@@ -405,7 +405,7 @@ function onPresetChange(event: Event) {
   border-radius: var(--radius-sm);
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: 0.85rem;
+  font-size: var(--text-base);
 }
 
 .card-foot {
@@ -421,7 +421,7 @@ function onPresetChange(event: Event) {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 0.85rem;
+  font-size: var(--text-base);
   color: var(--text-faint);
 }
 

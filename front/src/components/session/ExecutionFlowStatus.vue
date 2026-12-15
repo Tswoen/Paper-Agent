@@ -101,6 +101,7 @@ function statusLabel(status: ExecutionStageStatus) {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.86);
+  box-shadow: var(--shadow-sm);
 }
 .execution-flow-head {
   display: flex;
@@ -115,20 +116,20 @@ function statusLabel(status: ExecutionStageStatus) {
 }
 .execution-flow-head h2 {
   margin-top: 3px;
-  font-size: 1rem;
-  font-weight: 680;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
 }
 .execution-flow-head p {
   margin-top: 6px;
   color: var(--text-faint);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 .execution-flow-position {
   flex: 0 0 auto;
   padding-top: 3px;
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 .execution-flow-empty {
   min-height: 180px;
@@ -166,7 +167,7 @@ function statusLabel(status: ExecutionStageStatus) {
   place-items: center;
   border: 1px solid var(--border-strong);
   border-radius: 50%;
-  background: #fbfcfa;
+  background: #fbfaf8;
   color: var(--text-faint);
 }
 .execution-stage[data-status="completed"] .execution-stage-marker {
@@ -178,6 +179,8 @@ function statusLabel(status: ExecutionStageStatus) {
   border-color: #a7c9c0;
   background: var(--accent-soft);
   color: var(--accent);
+  /* 中文说明：当前阶段加一圈外环，让视线在长列表里能直接落到正在执行的节点。 */
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .execution-stage[data-status="failed"] .execution-stage-marker {
   border-color: #e2c2bd;
@@ -185,8 +188,8 @@ function statusLabel(status: ExecutionStageStatus) {
   color: var(--danger);
 }
 .execution-stage[data-status="cancelled"] .execution-stage-marker {
-  border-color: #d8ddd8;
-  background: #f3f5f2;
+  border-color: #d8d6d2;
+  background: #f3f2f0;
   color: var(--text-faint);
 }
 .execution-stage-copy {
@@ -199,12 +202,12 @@ function statusLabel(status: ExecutionStageStatus) {
   gap: 9px;
 }
 .execution-stage-title-line strong {
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
 }
 .execution-stage-state {
   color: var(--text-faint);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 .execution-stage[data-status="running"] .execution-stage-state {
   color: var(--accent);
@@ -215,14 +218,14 @@ function statusLabel(status: ExecutionStageStatus) {
 .execution-stage-copy p {
   margin: 5px 0 0;
   color: var(--text-soft);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   line-height: 1.65;
 }
 .execution-stage-time {
   padding-top: 5px;
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 .execution-flow-resume {
   align-self: flex-start;
